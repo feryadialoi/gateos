@@ -18,3 +18,22 @@ export type GatewayCredentialCreated = components["schemas"]["GatewayCredentialC
 export type AuditEvent = components["schemas"]["AuditEvent"];
 export type ApiErrorCode =
   components["schemas"]["Error"]["error"]["code"];
+
+/** SSO-granted MCP client (connected app) visible in the gateway page. */
+export type ConnectedAppInfo = {
+  id: string;
+  client_name: string;
+  scopes: string;
+  created_at: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+};
+
+/** Consent-screen data for a pending MCP client authorization. */
+export type ConnectedAppConsent = {
+  flow_id: string;
+  client_name: string;
+  scopes: string;
+  redirect_uri: string;
+};

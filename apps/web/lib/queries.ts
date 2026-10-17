@@ -17,6 +17,7 @@ export const qk = {
   connection: (id: string) => ["connections", id] as const,
   capabilities: (id: string) => ["connections", id, "capabilities"] as const,
   gatewayCredentials: ["gateway-credentials"] as const,
+  connectedApps: ["connected-apps"] as const,
   tools: ["tools"] as const,
   activity: ["activity"] as const,
 };
@@ -132,4 +133,25 @@ export function useGatewayMutations() {
     onSuccess: () => invalidate(qk.gatewayCredentials, qk.activity),
   });
   return { create, revoke };
+}
+
+/* ------------------------------------------------------------------------
+ * Connected apps (downstream OAuth SSO grants)
+ * ------------------------------------------------------------------------ */
+export function useConnectedApps() {
+  return useQuery({
+    queryKey: qk.connectedApps,
+    queryFn: () => api.listConnectedApps(),
+    staleTime: 60_000,
+  });
+}
+
+export function useRevokeConnectedApp() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.revokeConnectedApp(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: qk.connectedApps });
+    },
+  });
 }

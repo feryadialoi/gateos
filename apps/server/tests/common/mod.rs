@@ -85,6 +85,7 @@ pub async fn app_state(database_url: &str) -> AppState {
             bind_addr: "127.0.0.1:0".into(),
             browser_base_url: url::Url::parse("http://localhost:3000").unwrap(),
             session_ttl: std::time::Duration::from_secs(3600),
+            public_mcp_base_url: "http://127.0.0.1:8080".into(),
             allow_private_networks: true,
             allowed_origins: vec!["http://localhost:3000".to_string()],
             google: GoogleConfig::default(),

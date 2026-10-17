@@ -63,6 +63,131 @@ paths:
       responses:
         "204": { description: All sessions revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /oauth/register:
+    post:
+      tags: [auth]
+      summary: Dynamic client registration for MCP clients (coding agents)
+      operationId: registerClientApp
+      description: >
+        Public, rate-limited. Public clients only (token_endpoint_auth_method=none).
+        client_id is hashed at rest.
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [client_id]
+                properties:
+                  client_id: { type: string }
+                  token_endpoint_auth_method: { type: string }
+                  grant_types: { type: array, items: { type: string } }
+                  response_types: { type: array, items: { type: string } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /oauth/token:
+    post:
+      tags: [auth]
+      summary: Token endpoint (authorization_code + PKCE, refresh_token rotation)
+      operationId: clientAppToken
+      responses:
+        "200":
+          description: Tokens issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, token_type]
+                properties:
+                  access_token: { type: string }
+                  token_type: { type: string }
+                  expires_in: { type: integer }
+                  refresh_token: { type: string }
+                  scope: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /auth/client-app/authorize:
+    get:
+      tags: [auth]
+      summary: MCP client authorization endpoint (browser). Redirects to the consent page.
+      operationId: clientAppAuthorize
+      responses:
+        "302": { description: To the consent page (or error variant) }
+  /api/v1/client-apps:
+    get:
+      tags: [gateway-credentials]
+      summary: Connected apps (SSO OAuth grants) for the caller
+      operationId: listConnectedApps
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, client_name, scopes, created_at, expires_at]
+                      properties:
+                        id: { type: string, format: uuid }
+                        client_name: { type: string }
+                        scopes: { type: string }
+                        created_at: { type: string, format: date-time }
+                        expires_at: { type: string, format: date-time }
+                        last_used_at: { type: string, format: date-time, nullable: true }
+                        revoked_at: { type: string, format: date-time, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/client-apps/{id}:
+    get:
+      tags: [gateway-credentials]
+      summary: Consent-page data for a pending client authorization flow
+      operationId: getConnectedApp
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: Flow info
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [flow_id, client_name, scopes, redirect_uri]
+                properties:
+                  flow_id: { type: string, format: uuid }
+                  client_name: { type: string }
+                  scopes: { type: string }
+                  redirect_uri: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [gateway-credentials]
+      summary: Revoke a connected app grant
+      operationId: revokeConnectedApp
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/client-apps/{id}/approve:
+    post:
+      tags: [gateway-credentials]
+      summary: Approve the client authorization flow (consent screen action)
+      operationId: approveConnectedApp
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: Code issued
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect_url]
+                properties:
+                  redirect_url: { type: string, format: uri }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/connections/validate:
     post:
       tags: [connections]

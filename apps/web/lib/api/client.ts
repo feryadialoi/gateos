@@ -1,5 +1,7 @@
 import type {
   AuditEvent,
+  ConnectedAppConsent,
+  ConnectedAppInfo,
   Connection,
   ConnectionInput,
   CapabilitySnapshot,
@@ -132,6 +134,20 @@ export const api = {
       "POST",
       `/api/v1/connections/${id}/authorize`,
     ),
+
+  /* --- SSO consent for client apps --- */
+  getConnectedAppInfo: (id: string) =>
+    request<ConnectedAppConsent>("GET", `/api/v1/client-apps/${id}`),
+  approveConnectedApp: (id: string) =>
+    request<{ redirect_url: string }>("POST", `/api/v1/client-apps/${id}/approve`),
+
+  /* --- connected apps (SSO OAuth grants) --- */
+  listConnectedApps: () =>
+    request<{ items: ConnectedAppInfo[] }>("GET", "/api/v1/client-apps").then(
+      (r) => r.items,
+    ),
+  revokeConnectedApp: (id: string) =>
+    request<void>("DELETE", `/api/v1/client-apps/${id}`),
 
   testConnection: (id: string) =>
     request<TestResult>(

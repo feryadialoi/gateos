@@ -4,9 +4,11 @@
 //! Supported versions: 2025-03-26, 2025-06-18, 2025-11-25.
 //! 2026-07-28-era clients negotiate down per the spec's server-validation rule.
 
+pub mod clientauth;
 pub mod handler;
 pub mod interfaces;
 pub mod jsonrpc;
+pub mod oauth_server;
 pub mod sessions;
 
 use std::sync::Arc;

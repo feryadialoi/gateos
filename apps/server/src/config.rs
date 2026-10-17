@@ -29,6 +29,8 @@ pub struct Config {
     pub bind_addr: String,
     pub browser_base_url: Url,
     pub session_ttl: Duration,
+    /// Public base URL of the /mcp endpoint (what MCP clients configure).
+    pub public_mcp_base_url: String,
     pub allow_private_networks: bool,
     pub allowed_origins: Vec<String>,
     pub google: GoogleConfig,
@@ -93,6 +95,9 @@ impl Config {
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(604_800);
 
+        let public_mcp_base_url =
+            env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://localhost:8080".into());
+
         let allow_private_networks = env_var("ALLOW_PRIVATE_NETWORKS")
             .map(|v| v == "true" || v == "1")
             .unwrap_or(false);
@@ -144,6 +149,7 @@ impl Config {
             bind_addr,
             browser_base_url,
             session_ttl: Duration::from_secs(session_ttl),
+            public_mcp_base_url,
             allow_private_networks,
             allowed_origins,
             google,

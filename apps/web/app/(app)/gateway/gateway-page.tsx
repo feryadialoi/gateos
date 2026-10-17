@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { errorMessage, formatDateTime, relativeTime } from "@/lib/format";
-import { useGatewayCredentials, useGatewayMutations } from "@/lib/queries";
+import { useConnectedApps, useGatewayCredentials, useGatewayMutations, useRevokeConnectedApp } from "@/lib/queries";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +56,7 @@ export function GatewayPage() {
       </p>
 
       <EndpointCard />
+      <ConnectedAppsCard />
 
       <Card>
         <CardHeader className="flex-row items-center justify-between">
@@ -370,5 +371,90 @@ function RevokeDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/* ----------------------------------------------------------------------- */
+/* Connected apps: coding agents signed in through OAuth SSO (GrantView).  */
+/* ----------------------------------------------------------------------- */
+function ConnectedAppsCard() {
+  const items = useConnectedApps();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Connected apps</CardTitle>
+        <CardDescription>
+          Coding agents signed in with OAuth SSO. They authenticate with rotating
+          bearer tokens tied to your account; revoke to cut access.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="pb-5">
+        {items.isPending ? (
+          <div className="space-y-2">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : (items.data ?? []).length === 0 ? (
+          <p className="rounded-md border border-line bg-raised px-3.5 py-3 text-[13px] text-muted">
+            No connected apps yet. Point an MCP client at{" "}
+            <span className="font-mono text-xs text-fg">/mcp</span> and it can
+            sign in through your account with OAuth.
+          </p>
+        ) : (
+          <ul className="overflow-hidden rounded-md border border-line">
+            {(items.data ?? []).map((app) => (
+              <li
+                key={app.id}
+                className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 text-[13px] font-medium">
+                    <span className="truncate">{app.client_name}</span>
+                    {app.revoked_at ? (
+                      <Badge variant="danger">Revoked</Badge>
+                    ) : (
+                      <Badge variant="success">Active</Badge>
+                    )}
+                  </p>
+                  <p className="tnum mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-subtle">
+                    <span>scope {app.scopes}</span>
+                    <span>created {relativeTime(app.created_at)}</span>
+                    <span>
+                      last used{" "}
+                      {app.last_used_at ? relativeTime(app.last_used_at) : "never"}
+                    </span>
+                    <span>expires {formatDateTime(app.expires_at)}</span>
+                  </p>
+                </div>
+                {!app.revoked_at ? (
+                  <RevokeAppButton appId={app.id} name={app.client_name} />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function RevokeAppButton({ appId, name }: { appId: string; name: string }) {
+  const revoke = useRevokeConnectedApp();
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      disabled={revoke.isPending}
+      onClick={() =>
+        toast.promise(revoke.mutateAsync(appId), {
+          loading: "Revoking…",
+          success: `${name} revoked`,
+          error: (error: unknown) => errorMessage(error),
+        })
+      }
+    >
+      <ShieldAlert />
+      Revoke app
+    </Button>
   );
 }

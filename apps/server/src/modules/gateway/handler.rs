@@ -1,6 +1,7 @@
 //! The /mcp protocol handler: authentication, version negotiation, JSON-RPC
 //! dispatch, tool aggregation + execution routing (SECURITY-SENSITIVE: every
-//! request re-checks the bearer credential and session→user binding).
+//! request re-checks the caller's credential or OAuth grant and the
+//! session→user binding).
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -43,6 +44,38 @@ fn rpc_response(response: OutboundResponse, session_header: Option<String>) -> R
     response
 }
 
+/// 401 with the RFC 6750 + MCP auth-framework challenge: agents discover the
+/// protected-resource metadata here and complete the browser-consented OAuth
+/// flow instead of pasting static tokens.
+fn unauthorized_response(state: &AppState) -> Response {
+    let mut response = (
+        StatusCode::UNAUTHORIZED,
+        axum::Json(serde_json::json!({
+            "error": { "code": "unauthorized", "message": "invalid or expired credential" }
+        })),
+    )
+        .into_response();
+    let prm = format!(
+        "{}/.well-known/oauth-protected-resource/mcp",
+        state.config.public_mcp_base_url.trim_end_matches('/')
+    );
+    let challenge = format!("Bearer resource_metadata=\"{prm}\", scope=\"mcp\"");
+    if let Ok(value) = header::HeaderValue::from_str(&challenge) {
+        response
+            .headers_mut()
+            .insert(header::WWW_AUTHENTICATE, value);
+    }
+    response
+}
+
+fn bad_request(message: String) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        axum::Json(serde_json::json!({ "error": message })),
+    )
+        .into_response()
+}
+
 /// POST /mcp — all JSON-RPC traffic.
 pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     // ---- 1) Origin validation (DNS-rebinding mitigation; 403 per spec).
@@ -51,7 +84,8 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
         return StatusCode::FORBIDDEN.into_response();
     }
 
-    // ---- 2) Bearer authentication: SHA-256 verifier lookup, revocation checks.
+    // ---- 2) Bearer authentication: static gateway credentials OR client-app
+    // OAuth grants (SSO-consented), resolved by prefix then hash lookup.
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -59,62 +93,51 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
         .map(str::trim)
         .filter(|v| !v.is_empty());
 
-    let verifier = match bearer {
-        Some(token) => match state.gateway_credentials.verify(token).await {
-            Ok(Some(credential)) => credential,
-            Ok(None) => return unauthorized_response(),
-            Err(e) => return ApiError::from(e).into_response(),
+    let caller = match bearer {
+        Some(token) => match resolve_caller(&state, token).await {
+            Ok(Some(caller)) => caller,
+            Ok(None) => return unauthorized_response(&state),
+            Err(e) => return e.into_response(),
         },
-        None => return unauthorized_response(),
+        None => return unauthorized_response(&state),
     };
 
-    // Record token use without blocking the protocol path.
-    {
-        let service = state.gateway_credentials.clone();
-        let id = verifier.id;
-        tokio::spawn(async move {
-            service.record_use(id).await;
-        });
-    }
-
-    // ---- 3) Per-credential rate limit.
-    let rate_key = verifier.token_hash.clone();
+    // ---- 3) Per-credential rate limit (keyed by the presented secret's hash).
+    let rate_key = crate::platform::crypto::hash_token(bearer.expect("checked above"));
     if !state.core.rate_limiter.check(&rate_key) {
         state.metrics.record_tool_call(ToolCallOutcome::Rejected);
         return (
             StatusCode::TOO_MANY_REQUESTS,
-            axum::Json(serde_json::json!({ "error": { "code": "rate_limited", "message": "too many requests" } })),
+            axum::Json(serde_json::json!({
+                "error": { "code": "rate_limited", "message": "too many requests" }
+            })),
         )
             .into_response();
     }
 
-    // ---- 4) Protocol-version header handling (missing header => 2025-03-26 default).
+    // ---- 4) Protocol-version header: missing => 2025-03-26 default (spec).
     let protocol_key = headers
         .get("MCP-Protocol-Version")
         .and_then(|v| v.to_str().ok())
         .map(str::trim);
-    if let Some(version) = protocol_key {
-        if !SUPPORTED_VERSIONS.contains(&version) {
-            return mcp_supported_response();
-        }
-    } else {
-        // missing => default era (per spec guidance)
+    if let Some(version) = protocol_key
+        && !SUPPORTED_VERSIONS.contains(&version)
+    {
+        return mcp_supported_response();
     }
 
     // ---- 5) Body parse (single message only; batches rejected with 400).
     let message: InboundMessage = match serde_json::from_slice(&body) {
         Ok(message) => message,
-        Err(e) => {
-            return bad_request(format!("malformed JSON-RPC message: {e}"));
-        }
+        Err(e) => return bad_request(format!("malformed JSON-RPC message: {e}")),
     };
 
     // ---- 6) Session validation: every non-initialize request requires a live
-    // Mcp-Session-Id bound to the same owner as the bearer credential.
+    // Mcp-Session-Id bound to the same owner as the presented credential.
     if message.method != "initialize" {
         let valid = session_id_from(&headers)
             .and_then(|sid| state.core.sessions.get(&sid))
-            .map(|session| session.owner_user_id == verifier.owner_user_id)
+            .map(|session| session.owner_user_id == caller.user_id)
             .unwrap_or(false);
         if !valid {
             return bad_request("missing, expired, or unknown Mcp-Session-Id".into());
@@ -122,7 +145,7 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
     }
 
     // ---- 7) Dispatch.
-    match handle_message(state, &message, &verifier, protocol_key).await {
+    match handle_message(state, &message, &caller, protocol_key).await {
         DispatchResult::Response(response) => response,
         DispatchResult::Accepted => (StatusCode::ACCEPTED, ()).into_response(),
         DispatchResult::Error(err) => {
@@ -132,23 +155,21 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
     }
 }
 
+/// GET /mcp — we offer no standalone SSE stream (no server-initiated messages).
 pub async fn get_mcp() -> Response {
-    // We offer no standalone SSE stream (no server-initiated messages); the
-    // spec allows 405 for servers that do not provide it.
     StatusCode::METHOD_NOT_ALLOWED.into_response()
 }
 
 /// DELETE /mcp — terminate the protocol session.
 pub async fn delete_mcp(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    let session_id = session_id_from(&headers);
-    match session_id.map(|id| (id.clone(), state.core.sessions.remove(&id))) {
-        Some((_, true)) => StatusCode::NO_CONTENT.into_response(),
-        Some((_, false)) | None => bad_request("missing or unknown Mcp-Session-Id header".into()),
+    let removed = session_id_from(&headers)
+        .map(|id| state.core.sessions.remove(&id))
+        .unwrap_or(false);
+    if removed {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        bad_request("missing or unknown Mcp-Session-Id header".into())
     }
-}
-
-pub fn method_405() -> Response {
-    StatusCode::METHOD_NOT_ALLOWED.into_response()
 }
 
 fn session_id_from(headers: &HeaderMap) -> Option<String> {
@@ -171,27 +192,46 @@ fn origin_allowed(state: &AppState, origin: &str) -> bool {
         })
 }
 
-fn unauthorized_response() -> Response {
-    let mut response = (
-        StatusCode::UNAUTHORIZED,
-        axum::Json(serde_json::json!({
-            "error": { "code": "unauthorized", "message": "invalid or revoked gateway credential" }
-        })),
-    )
-        .into_response();
-    response.headers_mut().insert(
-        header::WWW_AUTHENTICATE,
-        header::HeaderValue::from_static("Bearer"),
-    );
-    response
+/// Authenticated /mcp caller: a static gateway credential (`api-key`) or a
+/// client-app OAuth grant (SSO-consented coding agent, keyed by client name).
+#[derive(Debug, Clone)]
+pub struct AuthedCaller {
+    pub user_id: uuid::Uuid,
+    pub via: String,
 }
 
-fn bad_request(message: String) -> Response {
-    (
-        StatusCode::BAD_REQUEST,
-        axum::Json(serde_json::json!({ "error": message })),
-    )
-        .into_response()
+async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCaller>, ApiError> {
+    match state.gateway_credentials.verify(token).await {
+        Ok(Some(credential)) => {
+            let service = state.gateway_credentials.clone();
+            let id = credential.id;
+            tokio::spawn(async move {
+                service.record_use(id).await;
+            });
+            return Ok(Some(AuthedCaller {
+                user_id: credential.owner_user_id,
+                via: "api-key".to_string(),
+            }));
+        }
+        Ok(None) => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    match super::clientauth::verify_grant(&state.pool, token).await {
+        Ok(Some(grant)) => {
+            let pool = state.pool.clone();
+            let grant_id = grant.id;
+            tokio::spawn(async move {
+                super::clientauth::record_grant_use(&pool, grant_id).await;
+            });
+            Ok(Some(AuthedCaller {
+                user_id: grant.user_id,
+                via: grant.client_name,
+            }))
+        }
+        Ok(None) => Ok(None),
+        Err(e) => Err(ApiError::from(e)),
+    }
 }
 
 enum DispatchResult {
@@ -203,7 +243,7 @@ enum DispatchResult {
 async fn handle_message(
     state: AppState,
     message: &InboundMessage,
-    verifier: &crate::modules::credentials::GatewayCredentialVerifier,
+    caller: &AuthedCaller,
     protocol_header: Option<&str>,
 ) -> DispatchResult {
     let is_request = message.is_request();
@@ -211,7 +251,7 @@ async fn handle_message(
 
     match message.method.as_str() {
         "initialize" => {
-            handle_initialize(&state, verifier, is_request, id, message.params.clone()).await
+            handle_initialize(&state, caller, is_request, id, message.params.clone()).await
         }
         "notifications/initialized"
         | "notifications/cancelled"
@@ -237,24 +277,15 @@ async fn handle_message(
             if !is_request {
                 return DispatchResult::Accepted;
             }
-            handle_tools_list(&state, verifier, id).await
+            handle_tools_list(&state, caller, id).await
         }
         "tools/call" => {
             if !is_request {
                 return DispatchResult::Accepted;
             }
-            handle_tools_call(
-                &state,
-                verifier,
-                id,
-                message.params.clone(),
-                protocol_header,
-            )
-            .await
+            handle_tools_call(&state, caller, id, message.params.clone(), protocol_header).await
         }
         "resources/list" | "prompts/list" | "resources/read" | "prompts/get" => {
-            // Resource/prompt proxying is out of the MVP surface (ADR-0005):
-            // clients see tools only.
             if is_request {
                 DispatchResult::Error(RpcError::method_not_found())
             } else {
@@ -274,7 +305,7 @@ async fn handle_message(
 
 async fn handle_initialize(
     state: &AppState,
-    verifier: &crate::modules::credentials::GatewayCredentialVerifier,
+    caller: &AuthedCaller,
     is_request: bool,
     id: Option<IdValue>,
     params: Option<Value>,
@@ -283,8 +314,8 @@ async fn handle_initialize(
         return DispatchResult::Accepted;
     }
 
-    // Negotiate: echo the requested version when we support it; otherwise
-    // respond with our newest supported version (2025-11-25).
+    // Negotiate: echo the requested version when supported; otherwise respond
+    // with our newest supported version.
     let requested = params
         .as_ref()
         .and_then(|params| params.get("protocolVersion"))
@@ -292,7 +323,7 @@ async fn handle_initialize(
     let chosen = match requested {
         Some(v) if SUPPORTED_VERSIONS.contains(&v) => v,
         Some(unsupported) => {
-            tracing::info!(version = %unsupported, "client requested unsupported protocol version; negotiating down");
+            tracing::info!(version = %unsupported, via = %caller.via, "client requested unsupported protocol version; negotiating down");
             "2025-11-25"
         }
         None => "2025-11-25",
@@ -301,17 +332,12 @@ async fn handle_initialize(
     let session_id = state
         .core
         .sessions
-        .create(verifier.owner_user_id, chosen.to_string());
+        .create(caller.user_id, chosen.to_string());
 
     let result = serde_json::json!({
         "protocolVersion": chosen,
-        "capabilities": {
-            "tools": { "listChanged": false }
-        },
-        "serverInfo": {
-            "name": "stein-gate",
-            "version": env!("CARGO_PKG_VERSION")
-        }
+        "capabilities": { "tools": { "listChanged": false } },
+        "serverInfo": { "name": "stein-gate", "version": env!("CARGO_PKG_VERSION") }
     });
     DispatchResult::Response(rpc_response(
         OutboundResponse::success(id, result),
@@ -321,13 +347,13 @@ async fn handle_initialize(
 
 async fn handle_tools_list(
     state: &AppState,
-    verifier: &crate::modules::credentials::GatewayCredentialVerifier,
+    caller: &AuthedCaller,
     id: Option<IdValue>,
 ) -> DispatchResult {
     // Live-first aggregation with snapshot fallback per connection.
     match state
         .connections
-        .gateway_visible_tools(verifier.owner_user_id)
+        .gateway_visible_tools(caller.user_id)
         .await
     {
         Ok(tools) => {
@@ -358,7 +384,7 @@ async fn handle_tools_list(
 
 async fn handle_tools_call(
     state: &AppState,
-    verifier: &crate::modules::credentials::GatewayCredentialVerifier,
+    caller: &AuthedCaller,
     id: Option<IdValue>,
     params: Option<Value>,
     protocol_header: Option<&str>,
@@ -383,7 +409,7 @@ async fn handle_tools_call(
     // Resolve the namespaced tool strictly within the caller's own connections.
     let (connection, upstream_tool) = match state
         .connections
-        .resolve_gateway_tool(verifier.owner_user_id, requested_name)
+        .resolve_gateway_tool(caller.user_id, requested_name)
         .await
     {
         Ok(Some(pair)) => pair,
@@ -438,11 +464,11 @@ async fn handle_tools_call(
             state.metrics.record_tool_call(ToolCallOutcome::Success);
             crate::modules::audit::record(
                 &state.pool,
-                Some(verifier.owner_user_id),
+                Some(caller.user_id),
                 "gateway.tool_executed",
                 Some("connection"),
                 Some(connection.id),
-                serde_json::json!({ "tool": upstream_tool, "ok": true }),
+                serde_json::json!({ "tool": upstream_tool, "ok": true, "via": caller.via }),
             )
             .await;
             let result_json =
@@ -456,11 +482,11 @@ async fn handle_tools_call(
             state.metrics.record_tool_call(ToolCallOutcome::Error);
             crate::modules::audit::record(
                 &state.pool,
-                Some(verifier.owner_user_id),
+                Some(caller.user_id),
                 "gateway.tool_executed",
                 Some("connection"),
                 Some(connection.id),
-                serde_json::json!({ "tool": upstream_tool, "ok": false }),
+                serde_json::json!({ "tool": upstream_tool, "ok": false, "via": caller.via }),
             )
             .await;
             DispatchResult::Error(RpcError::tool_execution(e.as_message()))
