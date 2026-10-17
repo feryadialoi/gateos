@@ -14,4 +14,10 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     /// Identity service (sessions, OIDC flow) shared by all modules.
     pub identity: Arc<crate::modules::identity::application::IdentityService>,
+    /// Provider credential encryption + gateway credentials.
+    pub gateway_credentials: Arc<crate::modules::credentials::GatewayCredentialService>,
+    /// MCP connections domain service.
+    pub connections: Arc<crate::modules::connections::application::ConnectionsService>,
+    /// Gateway runtime (sessions, rate limiting) for /mcp.
+    pub core: Arc<crate::modules::gateway::GatewayCore>,
 }

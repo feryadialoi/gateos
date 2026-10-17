@@ -4,6 +4,7 @@ pub mod api_error;
 pub mod crypto;
 pub mod db;
 pub mod metrics;
+pub mod ratelimit;
 pub mod ssrf;
 pub mod telemetry;
 

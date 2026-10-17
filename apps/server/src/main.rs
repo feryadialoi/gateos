@@ -67,11 +67,38 @@ async fn main() {
         cfg.browser_base_url.clone(),
     ));
 
+    // Credential encryption requires the external master key (AES-256-GCM).
+    let encryption = Arc::new(
+        crate::modules::credentials::CredentialEncryption::from_config(&cfg.encryption)
+            .unwrap_or_else(|e| {
+                tracing::warn!(error = %e, "credential encryption unavailable (connections with secrets cannot be used)");
+                // A disabled vault must not silently accept writes; ConnectionsService
+                // surfaces the failure on first credential use.
+                crate::modules::credentials::CredentialEncryption::disabled()
+            }),
+    );
+
+    let ssrf_policy = crate::platform::ssrf::SsrfPolicy {
+        allow_private_networks: cfg.allow_private_networks,
+    };
+    let upstream = Arc::new(crate::modules::connections::infrastructure::mcp_client::UpstreamManager::new(ssrf_policy));
+
+    let gateway_credentials = Arc::new(crate::modules::credentials::GatewayCredentialService::new(pool.clone()));
+    let connections = Arc::new(crate::modules::connections::application::ConnectionsService::new(
+        pool.clone(),
+        upstream,
+        ssrf_policy,
+        encryption,
+    ));
+
     let state = AppState {
         config: Arc::new(cfg),
         pool,
         metrics: Arc::new(platform::Metrics::new()),
         identity,
+        gateway_credentials,
+        connections,
+        core: std::sync::Arc::new(crate::modules::gateway::GatewayCore::new()),
     };
 
     let app = bootstrap::build_router(state.clone());

@@ -38,6 +38,13 @@ dotenvy = "0.15"
 dashmap = "6"
 openidconnect = "4.0.1"
 axum-extra = { version = "0.10", features = ["cookie"] }
+# Official MCP SDK (Tier 1): used for upstream client connectivity (ADR-0005).
+rmcp = { version = "3.5.1", default-features = false, features = [
+  "client",
+  "transport-streamable-http-client",
+  "transport-streamable-http-client-reqwest",
+  "reqwest",
+] }
 
 [dev-dependencies]
 # kept minimal; integration tests reuse the crate itself
