@@ -1,0 +1,14 @@
+# Stein-Gate — Decision Log
+
+Append-only log of notable decisions. Full ADRs in docs/adr/.
+
+| Date | Decision | Rationale | Ref |
+|---|---|---|---|
+| 2026-10-17 | Rust + Axum + rmcp + SQLx + PostgreSQL | rmcp Tier 1 verified (67/67 server, 50/50 client conformance, 3.5.1 Oct 2026); Jev skepticism checked against official sources and overturned | ADR-0001 |
+| 2026-10-17 | Google OIDC with state+PKCE+nonce; opaque DB-backed sessions; gateway tokens as SHA-256 verifiers | independent lifecycles, simple revocation, established patterns | ADR-0002 |
+| 2026-10-17 | Streamable HTTP only; initialize-based downstream (2025-03-26 → 2025-11-25); no HTTP+SSE | deployed client ecosystem; deprecated transport excluded | ADR-0003 |
+| 2026-10-17 | Scoped queries first; RLS deferred | KISS; pool/SET LOCAL complexity now; A/B tests as the gate | ADR-0004 |
+| 2026-10-17 | Hand-rolled downstream JSON-RPC; rmcp for upstream clients | narrow auditable surface + broad upstream compatibility | ADR-0005 |
+| 2026-10-17 | AES-256-GCM envelope v1:{key_id}:{base64(nonce‖ct‖tag)} | authenticated encryption, rotation-ready | ADR-0002 / security-model |
+| 2026-10-17 | MCP protocol sessions in-memory with TTL | ephemeral by protocol; Postgres-backed registry noted for horizontal scaling | ADR-0003 |
+| 2026-10-17 | Stable per-owner `slug` at creation; tool names `{slug}__{tool}` | rename-stable, deterministic namespacing | domain-model |

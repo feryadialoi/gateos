@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+target/
+.next/
+
+# Environment / secrets
+.env
+.env.local
+apps/server/.env
+
+# Build artifacts
+dist/
+out/
+*.tsbuildinfo
+
+# Data
+*.local
+postgres-data/
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+
+# Test artifacts
+playwright-report/
+test-results/
+coverage/

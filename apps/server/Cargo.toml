@@ -1,0 +1,49 @@
+[package]
+name = "stein-gate-server"
+version = "0.1.0"
+edition = "2024"
+description = "Stein-Gate: multi-user MCP gateway and management platform (backend)"
+license = "UNLICENSED"
+publish = false
+
+[dependencies]
+axum = { version = "0.8", features = ["json"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tower = { version = "0.5", features = ["util", "limit"] }
+tower-http = { version = "0.6", features = ["trace", "limit", "cors"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.8", default-features = false, features = [
+  "runtime-tokio",
+  "tls-rustls-ring",
+  "postgres",
+  "uuid",
+  "time",
+  "migrate",
+  "macros",
+] }
+uuid = { version = "1", features = ["v4", "serde"] }
+time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+thiserror = "2"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+url = "2"
+aes-gcm = "0.10"
+rand = "0.9"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+dotenvy = "0.15"
+dashmap = "6"
+openidconnect = "4.0.1"
+axum-extra = { version = "0.10", features = ["cookie"] }
+
+[dev-dependencies]
+# kept minimal; integration tests reuse the crate itself
+
+[profile.dev]
+opt-level = 0
+
+[profile.release]
+lto = "thin"

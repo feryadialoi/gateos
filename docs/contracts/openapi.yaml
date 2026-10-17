@@ -1,0 +1,513 @@
+openapi: 3.1.0
+info:
+  title: Stein-Gate Management API
+  version: 0.1.0
+  description: >
+    Management API for the Stein-Gate MCP gateway. Authenticated with an HttpOnly
+    session cookie issued by the Google OIDC flow. The MCP protocol endpoint /mcp
+    is described separately (Bearer gateway credentials, MCP JSON-RPC).
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: auth
+  - name: users
+  - name: connections
+  - name: gateway-credentials
+  - name: tools
+  - name: activity
+paths:
+  /auth/google/login:
+    get:
+      tags: [auth]
+      summary: Start Google OIDC sign-in (browser redirect)
+      operationId: startGoogleLogin
+      responses:
+        "302": { description: Redirect to Google authorization endpoint }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /auth/google/callback:
+    get:
+      tags: [auth]
+      summary: Google OIDC callback (browser redirect)
+      operationId: googleCallback
+      parameters:
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: error, in: query, required: false, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to the web app on success or failure }
+  /auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current browser session
+      operationId: logout
+      responses:
+        "204": { description: Session revoked, cookie cleared }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me:
+    get:
+      tags: [users]
+      summary: Current user profile
+      operationId: getMe
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me/sessions:
+    delete:
+      tags: [users]
+      summary: Revoke all browser sessions for the current user (sign out everywhere)
+      operationId: revokeAllSessions
+      responses:
+        "204": { description: All sessions revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/connections/validate:
+    post:
+      tags: [connections]
+      summary: Validate connection settings + auth without saving (wizard step)
+      operationId: validateConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectionInput" }
+      responses:
+        "200":
+          description: Reachability report (never contains secrets)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/connections:
+    get:
+      tags: [connections]
+      summary: List the caller's MCP connections
+      operationId: listConnections
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Connection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [connections]
+      summary: Create an MCP connection
+      operationId: createConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectionInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Connection" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/connections/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [connections]
+      summary: Get one connection (owner only)
+      operationId: getConnection
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Connection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [connections]
+      summary: Update an owned connection
+      operationId: updateConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConnectionInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Connection" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [connections]
+      summary: Delete an owned connection (cascades credentials + snapshots)
+      operationId: deleteConnection
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/connections/{id}/enable:
+    post:
+      tags: [connections]
+      summary: Enable an owned connection
+      operationId: enableConnection
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Connection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/connections/{id}/disable:
+    post:
+      tags: [connections]
+      summary: Disable an owned connection
+      operationId: disableConnection
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Connection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/connections/{id}/test:
+    post:
+      tags: [connections]
+      summary: Test reachability + protocol handshake of an owned connection
+      operationId: testConnection
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: Reachability report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/connections/{id}/refresh:
+    post:
+      tags: [connections]
+      summary: Re-run capability discovery and store a new snapshot
+      operationId: refreshConnection
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: New snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CapabilitySnapshot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/UpstreamUnavailable" }
+  /api/v1/connections/{id}/capabilities:
+    get:
+      tags: [connections]
+      summary: Latest capability snapshot for an owned connection
+      operationId: getConnectionCapabilities
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: OK (may be empty snapshot if never discovered)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CapabilitySnapshot" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/gateway/credentials:
+    get:
+      tags: [gateway-credentials]
+      summary: List the caller's gateway credentials (metadata only, never tokens)
+      operationId: listGatewayCredentials
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/GatewayCredential" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [gateway-credentials]
+      summary: Create a gateway credential; raw token returned exactly once
+      operationId: createGatewayCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                expires_at: { type: string, format: date-time, nullable: true }
+      responses:
+        "201":
+          description: Created (includes one-time raw token)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GatewayCredentialCreated" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/gateway/credentials/{id}:
+    delete:
+      tags: [gateway-credentials]
+      summary: Revoke a gateway credential
+      operationId: revokeGatewayCredential
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/tools:
+    get:
+      tags: [tools]
+      summary: Aggregated, namespaced tools across the caller's enabled connections
+      operationId: listTools
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/NamespacedTool" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/activity:
+    get:
+      tags: [activity]
+      summary: The caller's audit events (newest first)
+      operationId: listActivity
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string, nullable: true } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/AuditEvent" }
+                  next_cursor: { type: string, nullable: true }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /healthz:
+    get:
+      tags: [auth]
+      summary: Liveness probe
+      operationId: health
+      responses:
+        "200": { description: OK }
+  /readyz:
+    get:
+      tags: [auth]
+      summary: Readiness probe (checks database)
+      operationId: ready
+      responses:
+        "200": { description: OK }
+        "503": { description: Not ready }
+components:
+  responses:
+    Unauthorized:
+      description: Not authenticated
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: Uniqueness conflict (e.g. duplicate connection name)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Not found (or not owned — foreign resources are not distinguishable)
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UpstreamUnavailable:
+      description: Upstream MCP server unreachable or protocol error
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many requests
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [unauthorized, validation_error, not_found, conflict, upstream_unavailable, rate_limited, internal_error]
+            message: { type: string }
+    User:
+      type: object
+      required: [id, email, display_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        display_name: { type: string }
+        avatar_url: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    ConnectionInput:
+      type: object
+      required: [display_name, server_url, auth_type]
+      properties:
+        display_name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500, nullable: true }
+        server_url: { type: string, format: uri }
+        auth_type:
+          type: string
+          enum: [none, bearer]
+        credential:
+          description: Provider secret for auth_type=bearer (write-only, never returned)
+          type: string
+          nullable: true
+    Connection:
+      type: object
+      required: [id, display_name, server_url, transport_type, auth_type, status, enabled, slug, created_at, updated_at, has_credential]
+      properties:
+        id: { type: string, format: uuid }
+        display_name: { type: string }
+        description: { type: string, nullable: true }
+        server_url: { type: string }
+        transport_type: { type: string, enum: [streamable_http] }
+        auth_type: { type: string, enum: [none, bearer] }
+        status: { type: string, enum: [active, disabled] }
+        enabled: { type: boolean }
+        slug: { type: string }
+        has_credential: { type: boolean }
+        last_connected_at: { type: string, format: date-time, nullable: true }
+        last_test_at: { type: string, format: date-time, nullable: true }
+        last_test_ok: { type: boolean, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    TestResult:
+      type: object
+      required: [ok, checked_at]
+      properties:
+        ok: { type: boolean }
+        latency_ms: { type: integer, nullable: true }
+        server_info:
+          type: object
+          nullable: true
+          required: [name, version, protocol_version]
+          properties:
+            name: { type: string }
+            version: { type: string }
+            protocol_version: { type: string }
+        error:
+          type: object
+          nullable: true
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [invalid_url, unsupported_transport, network_error, timeout, auth_failed, protocol_error, ssrf_blocked]
+            message: { type: string }
+        checked_at: { type: string, format: date-time }
+    CapabilitySnapshot:
+      type: object
+      required: [connection_id, captured_at, tools]
+      properties:
+        connection_id: { type: string, format: uuid }
+        server_info:
+          type: object
+          nullable: true
+          required: [name, version, protocol_version]
+          properties:
+            name: { type: string }
+            version: { type: string }
+            protocol_version: { type: string }
+        tools:
+          type: array
+          items:
+            type: object
+            required: [name, description, input_schema]
+            properties:
+              name: { type: string }
+              title: { type: string, nullable: true }
+              description: { type: string }
+              input_schema: { type: object }
+        captured_at: { type: string, format: date-time }
+    GatewayCredential:
+      type: object
+      required: [id, name, token_prefix, created_at, revoked]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        token_prefix: { type: string }
+        expires_at: { type: string, format: date-time, nullable: true }
+        last_used_at: { type: string, format: date-time, nullable: true }
+        revoked: { type: boolean }
+        created_at: { type: string, format: date-time }
+    GatewayCredentialCreated:
+      allOf:
+        - $ref: "#/components/schemas/GatewayCredential"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: Full raw token (sg_…); returned only here, never again
+    NamespacedTool:
+      type: object
+      required: [gateway_tool_name, connection_id, connection_slug, tool_name, description]
+      properties:
+        gateway_tool_name: { type: string, description: "{slug}__{tool}" }
+        connection_id: { type: string, format: uuid }
+        connection_slug: { type: string }
+        connection_name: { type: string }
+        tool_name: { type: string }
+        title: { type: string, nullable: true }
+        description: { type: string }
+        input_schema: { type: object }
+    AuditEvent:
+      type: object
+      required: [id, action, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        action: { type: string }
+        resource_type: { type: string, nullable: true }
+        resource_id: { type: string, format: uuid, nullable: true }
+        detail: { type: object, description: Bounded summary; never contains secrets or tool arguments }
+        created_at: { type: string, format: date-time }

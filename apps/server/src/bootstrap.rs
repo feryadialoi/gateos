@@ -1,0 +1,55 @@
+//! Router assembly (health, readiness, metrics).
+
+use axum::Router;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+
+use crate::app_state::AppState;
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+async fn readyz(axum::extract::State(state): axum::extract::State<AppState>) -> StatusCode {
+    match sqlx::query("SELECT 1").execute(&state.pool).await {
+        Ok(_) => StatusCode::OK,
+        Err(e) => {
+            tracing::warn!(error = %e, "readiness check failed");
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+    }
+}
+
+async fn metrics_endpoint(axum::extract::State(state): axum::extract::State<AppState>) -> Response {
+    (
+        [(
+            header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        state.metrics.render(),
+    )
+        .into_response()
+}
+
+async fn fallback_404() -> Response {
+    crate::platform::ApiError::not_found().into_response()
+}
+
+pub fn build_router(state: AppState) -> Router {
+    let instrument = axum::middleware::from_fn_with_state(
+        state.metrics.clone(),
+        crate::platform::metrics::instrument,
+    );
+
+    Router::new()
+        .merge(crate::modules::identity::interfaces::routes())
+        .merge(crate::modules::audit::interfaces::routes())
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+        .route("/metrics", get(metrics_endpoint))
+        .layer(instrument)
+        // JSON 404 keeps the contract's error shape consistent everywhere.
+        .fallback(fallback_404)
+        .with_state(state)
+}

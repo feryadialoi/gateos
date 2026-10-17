@@ -1,0 +1,11 @@
+//! Cross-cutting platform building blocks used by domain modules.
+
+pub mod api_error;
+pub mod crypto;
+pub mod db;
+pub mod metrics;
+pub mod ssrf;
+pub mod telemetry;
+
+pub use api_error::ApiError;
+pub use metrics::Metrics;

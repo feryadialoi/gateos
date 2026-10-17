@@ -1,0 +1,17 @@
+//! Application state shared by all routers.
+
+use std::sync::Arc;
+
+use sqlx::PgPool;
+
+use crate::config::Config;
+use crate::platform::Metrics;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Arc<Config>,
+    pub pool: PgPool,
+    pub metrics: Arc<Metrics>,
+    /// Identity service (sessions, OIDC flow) shared by all modules.
+    pub identity: Arc<crate::modules::identity::application::IdentityService>,
+}

@@ -1,0 +1,24 @@
+# Stein-Gate — local development infrastructure.
+# Development only: production deployment is described in docs/deployment.md.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stein_gate}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stein_gate_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-stein_gate}
+    ports:
+      # 5433 on the host to avoid colliding with a locally installed PostgreSQL
+      - "15432:5432"
+    volumes:
+      # postgres:18 stores data at /var/lib/postgresql/18/docker (see docker-library/postgres#37)
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stein_gate} -d ${POSTGRES_DB:-stein_gate}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:

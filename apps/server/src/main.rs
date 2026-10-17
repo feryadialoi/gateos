@@ -1,0 +1,118 @@
+//! Stein-Gate binary: config, telemetry, database bootstrap, HTTP server.
+
+mod app_state;
+mod bootstrap;
+mod config;
+mod modules;
+mod platform;
+
+use std::sync::Arc;
+
+use app_state::AppState;
+use config::Config;
+use platform::db;
+
+#[tokio::main]
+async fn main() {
+    let cfg = match Config::load() {
+        Ok(cfg) => cfg,
+        Err(errors) => {
+            eprintln!("configuration error: {errors}");
+            std::process::exit(2);
+        }
+    };
+
+    platform::telemetry::init(&cfg.log_level);
+    tracing::info!(
+        environment = cfg.environment.as_str(),
+        "starting stein-gate"
+    );
+
+    let pool = match db::create_pool(&cfg.database_url).await {
+        Ok(pool) => pool,
+        Err(e) => {
+            tracing::error!(error = %e, "failed to connect to PostgreSQL");
+            std::process::exit(1);
+        }
+    };
+
+    if let Err(e) = db::run_migrations(&pool).await {
+        tracing::error!(error = %e, "migrations failed");
+        std::process::exit(1);
+    }
+    tracing::info!("migrations applied");
+
+    // Identity module wiring (OIDC discovery is lazy on first sign-in so boot
+    // never depends on the provider being reachable).
+    let redirect_url = cfg
+        .browser_base_url
+        .join("/auth/google/callback")
+        .expect("browser base url + static path")
+        .to_string();
+
+    let lazy_oidc = Arc::new(
+        modules::identity::infrastructure::oidc::LazyOidc::new(
+            modules::identity::infrastructure::oidc::OidcSettings {
+                issuer: cfg.google.issuer.clone(),
+                client_id: cfg.google.client_id.clone(),
+                client_secret: cfg.google.client_secret.clone(),
+                redirect_url,
+            },
+        ),
+    );
+    let identity = Arc::new(modules::identity::application::IdentityService::new(
+        pool.clone(),
+        lazy_oidc,
+        cfg.session_ttl,
+        cfg.browser_base_url.clone(),
+    ));
+
+    let state = AppState {
+        config: Arc::new(cfg),
+        pool,
+        metrics: Arc::new(platform::Metrics::new()),
+        identity,
+    };
+
+    let app = bootstrap::build_router(state.clone());
+    let bind_addr = state.config.bind_addr.clone();
+
+    let listener = match tokio::net::TcpListener::bind(&bind_addr).await {
+        Ok(listener) => listener,
+        Err(e) => {
+            tracing::error!(error = %e, %bind_addr, "failed to bind");
+            std::process::exit(1);
+        }
+    };
+    tracing::info!(%bind_addr, "http server listening");
+
+    let server = axum::serve(listener, app);
+    if let Err(e) = server.with_graceful_shutdown(shutdown_signal()).await {
+        tracing::error!(error = %e, "http server error");
+        std::process::exit(1);
+    }
+    tracing::info!("shutdown complete");
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("install ctrl_c handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("shutdown signal received");
+}
