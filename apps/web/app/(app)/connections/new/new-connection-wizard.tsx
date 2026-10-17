@@ -1,0 +1,643 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { z } from "zod";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleCheck,
+  CircleX,
+  GitBranch,
+  Loader,
+  NotebookText,
+  PlugZap,
+  ShieldOff,
+  KeyRound,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, ApiError } from "@/lib/api/client";
+import type { TestResult } from "@/lib/api/types";
+import { useConnectionMutations } from "@/lib/queries";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Input, Textarea } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
+
+const templates = [
+  {
+    id: "notion",
+    name: "Notion",
+    icon: NotebookText,
+    server_url: "https://mcp.notion.com/mcp",
+    auth_type: "none" as const,
+    hint: "Official Notion MCP server. No credential needed — auth is handled by the workspace OAuth flow on first use.",
+  },
+  {
+    id: "github",
+    name: "GitHub",
+    icon: GitBranch,
+    server_url: "https://api.githubcopilot.com/mcp/",
+    auth_type: "bearer" as const,
+    hint: "GitHub's MCP endpoint requires a Personal Access Token (classic or fine-grained).",
+  },
+  {
+    id: "custom",
+    name: "Custom",
+    icon: PlugZap,
+    server_url: "",
+    auth_type: undefined,
+    hint: "Any MCP server speaking streamable HTTP. Paste its endpoint URL in the next step.",
+  },
+] as const;
+
+type TemplateId = (typeof templates)[number]["id"];
+
+const steps = ["Template", "Details", "Authentication", "Validate", "Review"] as const;
+
+type Form = {
+  template: TemplateId;
+  display_name: string;
+  description: string;
+  server_url: string;
+  auth_type: "none" | "bearer";
+  credential: string;
+};
+
+const detailsSchema = z.object({
+  display_name: z
+    .string()
+    .trim()
+    .min(1, "Display name is required")
+    .max(100, "Keep the name under 100 characters"),
+  description: z.string().max(500, "Keep the description under 500 characters"),
+  server_url: z.string().trim().url("Enter a valid URL including https://"),
+});
+
+export function NewConnectionWizard() {
+  const router = useRouter();
+  const { create } = useConnectionMutations();
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState<Form>({
+    template: "custom",
+    display_name: "",
+    description: "",
+    server_url: "",
+    auth_type: "none",
+    credential: "",
+  });
+  const [stepError, setStepError] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<TestResult | null>(null);
+  const [validating, setValidating] = useState(false);
+
+  const patch = (partial: Partial<Form>) => {
+    setForm((prev) => ({ ...prev, ...partial }));
+    setStepError(null);
+  };
+
+  function pickTemplate(templateId: TemplateId) {
+    const template = templates.find((t) => t.id === templateId);
+    if (!template) return;
+    const applied: Partial<Form> = { template: templateId };
+    // Presets fill the URL + auth hints but stay editable in Details.
+    if (template.server_url) applied.server_url = template.server_url;
+    if (!template.server_url) {
+      applied.server_url = "";
+      applied.display_name = "";
+    }
+    if (template.auth_type) applied.auth_type = template.auth_type;
+    patch(applied);
+    setStep(1);
+  }
+
+  function submitDetails() {
+    const parsed = detailsSchema.safeParse(form);
+    if (!parsed.success) {
+      setStepError(parsed.error.issues[0]?.message ?? "Check the fields above");
+      return;
+    }
+    // Suggest a display name from the URL when the user left it empty.
+    if (!form.display_name.trim()) {
+      try {
+        const host = new URL(form.server_url).hostname.replace(/^www\./, "");
+        patch({ display_name: host.split(".")[0].replace(/(^|[-_])(\w)/g, (m) => m.toUpperCase()) });
+      } catch {
+        setStepError("Enter a valid URL including https://");
+        return;
+      }
+    }
+    setStep(2);
+  }
+
+  function submitAuth() {
+    if (form.auth_type === "bearer" && form.credential.trim().length < 8) {
+      setStepError("Enter the bearer token (at least a few characters).");
+      return;
+    }
+    setStep(3);
+    void runValidation();
+  }
+
+  async function runValidation() {
+    setValidating(true);
+    setTestResult(null);
+    try {
+      const result = await api.validateConnection({
+        display_name: form.display_name.trim() || "Untitled connection",
+        description: form.description.trim() || null,
+        server_url: form.server_url.trim(),
+        auth_type: form.auth_type,
+        credential: form.auth_type === "bearer" ? form.credential.trim() : null,
+      });
+      setTestResult(result);
+    } catch (error) {
+      setTestResult({
+        ok: false,
+        latency_ms: null,
+        server_info: null,
+        error: {
+          code: "network_error",
+          message:
+            error instanceof ApiError
+              ? error.message
+              : "Could not reach the gateway to validate. Try again.",
+        },
+        checked_at: new Date().toISOString(),
+      });
+    } finally {
+      setValidating(false);
+    }
+  }
+
+  function submitCreate() {
+    toast.promise(
+      create.mutateAsync({
+        display_name: form.display_name.trim(),
+        description: form.description.trim() || null,
+        server_url: form.server_url.trim(),
+        auth_type: form.auth_type,
+        credential: form.auth_type === "bearer" ? form.credential.trim() : null,
+      }),
+      {
+        loading: "Creating connection…",
+        success: (connection) => {
+          router.push(`/connections/${connection.id}`);
+          return `${connection.display_name} connected`;
+        },
+        error: (error: unknown) =>
+          error instanceof Error ? error.message : "Create failed",
+      },
+    );
+  }
+
+  function advance() {
+    switch (step) {
+      case 0:
+        return;
+      case 1:
+        return submitDetails();
+      case 2:
+        return submitAuth();
+      case 3:
+        if (testResult?.ok) return setStep(4);
+        return void runValidation();
+      case 4:
+        return submitCreate();
+    }
+  }
+
+  function back() {
+    setStepError(null);
+    setStep((s) => Math.max(0, s - 1));
+  }
+
+  const hasNext = step > 0;
+  const nextLabel =
+    step === 1
+      ? "Next"
+      : step === 2
+        ? "Next"
+        : step === 3
+          ? testResult?.ok
+            ? "Continue"
+            : "Validate again"
+          : "Create connection";
+
+  return (
+    <Card className="overflow-hidden">
+      {/* progress */}
+      <div className="flex items-center gap-1 border-b border-line px-6 py-4">
+        {steps.map((label, i) => (
+          <div key={label} className="flex min-w-0 flex-1 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => i < step && setStep(i)}
+              disabled={i > step}
+              className={cn(
+                "tnum flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-medium transition",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                i < step && "cursor-pointer text-muted hover:text-fg",
+                i === step && "text-fg",
+                i > step && "text-subtle",
+              )}
+              aria-current={i === step ? "step" : undefined}
+            >
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px]",
+                  i < step && "border-accent/40 bg-accent-soft text-accent",
+                  i === step && "border-accent bg-accent-soft text-accent",
+                  i > step && "border-line text-subtle",
+                )}
+              >
+                {i < step ? <Check className="size-3" /> : i + 1}
+              </span>
+              <span className="hidden truncate sm:inline">{label}</span>
+            </button>
+            {i < steps.length - 1 ? (
+              <span
+                aria-hidden
+                className={cn("h-px flex-1", i < step ? "bg-accent/40" : "bg-line")}
+              />
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      <CardContent className="pb-6 pt-5">
+        {step === 0 ? (
+          <StepShell
+            title="Pick a starting point"
+            description="Presets fill in the endpoint and auth hints — everything stays editable."
+          >
+            <div className="grid gap-2 sm:grid-cols-3">
+              {templates.map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  onClick={() => pickTemplate(template.id)}
+                  className="flex flex-col items-start gap-2 rounded-md border border-line bg-raised px-3.5 py-3 text-left transition hover:border-accent/50 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <template.icon className="size-4 text-subtle" aria-hidden />
+                  <span className="text-sm font-medium">{template.name}</span>
+                  <span className="text-xs leading-relaxed text-subtle">
+                    {template.hint}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </StepShell>
+        ) : null}
+
+        {step === 1 ? (
+          <StepShell
+            title="Connection details"
+            description="How the connection appears in the gateway and where it points."
+          >
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                submitDetails();
+              }}
+              id="wizard-step"
+            >
+              <div className="grid gap-1.5">
+                <Label htmlFor="display_name">Display name</Label>
+                <Input
+                  id="display_name"
+                  value={form.display_name}
+                  onChange={(e) => patch({ display_name: e.target.value })}
+                  placeholder="e.g. Notion (workspace)"
+                  maxLength={100}
+                  autoFocus
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="server_url">Server URL</Label>
+                <Input
+                  id="server_url"
+                  value={form.server_url}
+                  onChange={(e) => patch({ server_url: e.target.value })}
+                  placeholder="https://example.com/mcp"
+                  inputMode="url"
+                  className="font-mono text-[13px]"
+                />
+                <p className="text-xs text-subtle">
+                  Must be a streamable-HTTP MCP endpoint.
+                </p>
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="description">Description (optional)</Label>
+                <Textarea
+                  id="description"
+                  value={form.description}
+                  onChange={(e) => patch({ description: e.target.value })}
+                  placeholder="What is this server used for?"
+                  maxLength={500}
+                  rows={2}
+                />
+              </div>
+            </form>
+          </StepShell>
+        ) : null}
+
+        {step === 2 ? (
+          <StepShell
+            title="Authentication"
+            description="How the gateway should authenticate to the upstream server."
+          >
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                submitAuth();
+              }}
+              id="wizard-step"
+            >
+              <AuthTypePicker
+                value={form.auth_type}
+                onChange={(auth_type) => patch({ auth_type, credential: auth_type === "none" ? "" : form.credential })}
+              />
+              {form.auth_type === "bearer" ? (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="credential">Bearer token</Label>
+                  <Input
+                    id="credential"
+                    type="password"
+                    value={form.credential}
+                    onChange={(e) => patch({ credential: e.target.value })}
+                    placeholder="ghp_… or any bearer token"
+                    autoComplete="off"
+                    autoFocus
+                  />
+                  <p className="text-xs text-subtle">
+                    Stored write-only by the backend. It is never returned or
+                    displayed again.
+                  </p>
+                </div>
+              ) : (
+                <p className="flex items-center gap-2 rounded-md border border-line bg-raised px-3 py-2.5 text-[13px] text-muted">
+                  <ShieldOff className="size-4 shrink-0 text-subtle" aria-hidden />
+                  No credential — the gateway sends requests without an
+                  Authorization header.
+                </p>
+              )}
+            </form>
+          </StepShell>
+        ) : null}
+
+        {step === 3 ? (
+          <StepShell
+            title="Validate"
+            description="A reachability and handshake check. Nothing is saved yet."
+          >
+            {validating ? (
+              <div className="flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-5 text-[13px] text-muted">
+                <Loader className="size-4 animate-spin" aria-hidden />
+                Contacting {form.server_url}…
+              </div>
+            ) : testResult ? (
+              <ValidationResult
+                result={testResult}
+                onRetry={() => void runValidation()}
+              />
+            ) : null}
+          </StepShell>
+        ) : null}
+
+        {step === 4 ? (
+          <StepShell
+            title="Review and create"
+            description="Double-check before the gateway stores the connection."
+          >
+            <dl className="grid gap-3 rounded-md border border-line bg-raised p-4 text-[13px]">
+              <Row label="Name">
+                <span className="font-medium text-fg">{form.display_name.trim()}</span>
+              </Row>
+              <Row label="Server URL">
+                <span className="font-mono text-xs text-fg">{form.server_url.trim()}</span>
+              </Row>
+              <Row label="Auth">
+                <Badge variant={form.auth_type === "bearer" ? "info" : "default"}>
+                  {form.auth_type === "bearer" ? "bearer token" : "none"}
+                </Badge>
+              </Row>
+              {form.description.trim() ? (
+                <Row label="Description">{form.description.trim()}</Row>
+              ) : null}
+              <Row label="Handshake">
+                {testResult?.ok ? (
+                  <span className="flex items-center gap-1.5 text-success">
+                    <CircleCheck className="size-3.5" aria-hidden />
+                    ok
+                    {testResult.server_info
+                      ? ` · ${testResult.server_info.name} ${testResult.server_info.version}`
+                      : ""}
+                  </span>
+                ) : (
+                  <span className="text-warning">not verified yet</span>
+                )}
+              </Row>
+            </dl>
+          </StepShell>
+        ) : null}
+
+        {stepError ? (
+          <p role="alert" className="mt-4 text-[13px] text-danger">
+            {stepError}
+          </p>
+        ) : null}
+      </CardContent>
+
+      <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-3.5">
+        <Button
+          variant="ghost"
+          onClick={back}
+          disabled={!hasNext}
+          className={cn(!hasNext && "invisible")}
+        >
+          <ArrowLeft />
+          Back
+        </Button>
+        <div className="flex items-center gap-2">
+          {step === 3 ? (
+            <Button variant="secondary" onClick={() => void runValidation()} disabled={validating}>
+              Re-run check
+            </Button>
+          ) : null}
+          {step === 0 ? (
+            <Button variant="secondary" onClick={() => pickTemplate("custom")}>
+              Custom URL
+              <ArrowRight />
+            </Button>
+          ) : (
+            <Button
+              onClick={advance}
+              disabled={step === 3 && (validating || (!!testResult && !testResult.ok))}
+              form={step === 1 || step === 2 ? "wizard-step" : undefined}
+            >
+              {step === 4 ? <Check /> : null}
+              {nextLabel}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function StepShell({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="mx-auto w-full max-w-xl">
+      <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+      <p className="mt-1 text-[13px] text-muted">{description}</p>
+      <div className="mt-5">{children}</div>
+    </div>
+  );
+}
+
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <dt className="text-subtle">{label}</dt>
+      <dd className="min-w-0 truncate text-right">{children}</dd>
+    </div>
+  );
+}
+
+function AuthTypePicker({
+  value,
+  onChange,
+}: {
+  value: "none" | "bearer";
+  onChange: (value: "none" | "bearer") => void;
+}) {
+  const options: { value: "none" | "bearer"; title: string; description: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    {
+      value: "none",
+      title: "No authentication",
+      description: "For public or network-internal MCP servers.",
+      icon: ShieldOff,
+    },
+    {
+      value: "bearer",
+      title: "Bearer token",
+      description: "Gateway sends Authorization: Bearer <token>.",
+      icon: KeyRound,
+    },
+  ];
+
+  return (
+    <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Auth type">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "flex items-start gap-3 rounded-md border px-3.5 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+            value === option.value
+              ? "border-accent/60 bg-accent-soft"
+              : "border-line bg-raised hover:bg-raised/60",
+          )}
+        >
+          <option.icon
+            className={cn(
+              "mt-0.5 size-4 shrink-0",
+              value === option.value ? "text-accent" : "text-subtle",
+            )}
+            aria-hidden
+          />
+          <span>
+            <span className="block text-sm font-medium">{option.title}</span>
+            <span className="mt-0.5 block text-xs text-subtle">
+              {option.description}
+            </span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ValidationResult({
+  result,
+  onRetry,
+}: {
+  result: TestResult;
+  onRetry: () => void;
+}) {
+  if (result.ok) {
+    return (
+      <div
+        className="rounded-md border border-success/30 bg-raised px-4 py-4"
+        role="status"
+      >
+        <p className="flex items-center gap-2 text-[13px] font-medium text-success">
+          <CircleCheck className="size-4" aria-hidden />
+          Server is reachable
+        </p>
+        <dl className="tnum mt-3 grid gap-1.5 text-[13px]">
+          {result.server_info ? (
+            <>
+              <Line label="Server" value={`${result.server_info.name} ${result.server_info.version}`} />
+              <Line label="Protocol" value={result.server_info.protocol_version} />
+            </>
+          ) : null}
+          <Line label="Latency" value={`${result.latency_ms ?? "?"} ms`} />
+        </dl>
+      </div>
+    );
+  }
+
+  const explanations: Record<string, string> = {
+    invalid_url: "The URL could not be parsed. Double-check the scheme (https://) and host.",
+    unsupported_transport: "The URL exists but does not speak streamable HTTP. Check the endpoint path.",
+    network_error: "The host could not be reached — it may be down, internal, or firewalled from the gateway.",
+    timeout: "The server accepted the connection but did not answer in time. Try again.",
+    auth_failed: "The server rejected the credential (401). Confirm the token is valid and not expired.",
+    protocol_error: "The endpoint responded but not with an MCP handshake. Is it really an MCP server?",
+    ssrf_blocked: "The gateway blocks requests to private/internal networks by policy.",
+  };
+
+  return (
+    <div className="rounded-md border border-danger/30 bg-raised px-4 py-4" role="alert">
+      <p className="flex items-center gap-2 text-[13px] font-medium text-danger">
+        <CircleX className="size-4" aria-hidden />
+        Validation failed{result.error ? ` · ${result.error.code}` : ""}
+      </p>
+      <p className="mt-2 text-[13px] leading-relaxed text-muted">
+        {result.error
+          ? (explanations[result.error.code] ?? result.error.message)
+          : "Unknown failure."}
+      </p>
+      <p className="mt-1 break-all font-mono text-xs text-subtle">{result.error?.message}</p>
+      <Button variant="secondary" size="sm" className="mt-3" onClick={onRetry}>
+        Retry validation
+      </Button>
+    </div>
+  );
+}
+
+function Line({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-subtle">{label}</dt>
+      <dd className="text-fg">{value}</dd>
+    </div>
+  );
+}

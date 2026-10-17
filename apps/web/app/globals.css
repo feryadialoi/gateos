@@ -1,0 +1,84 @@
+@import "tailwindcss";
+
+:root,
+.light {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --raised: #f4f4f5;
+  --fg: #18181b;
+  --muted: #52525b;
+  --subtle: #a1a1aa;
+  --line: rgb(9 9 11 / 0.1);
+  --accent: #0891b2;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(8 145 178 / 0.12);
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --danger-soft: rgb(220 38 38 / 0.1);
+  --ring: rgb(8 145 178 / 0.4);
+}
+
+.dark {
+  --bg: #0b0d10;
+  --surface: #111418;
+  --raised: #171b21;
+  --fg: #f4f4f5;
+  --muted: #a1a1aa;
+  --subtle: #71717a;
+  --line: rgb(255 255 255 / 0.08);
+  --accent: #22d3ee;
+  --accent-fg: #06262c;
+  --accent-soft: rgb(34 211 238 / 0.12);
+  --success: #4ade80;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --danger-soft: rgb(248 113 113 / 0.12);
+  --ring: rgb(34 211 238 / 0.4);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@layer base {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--subtle) transparent;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    letter-spacing: -0.011em;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+  }
+
+  * {
+    outline-color: var(--accent);
+  }
+}
+
+/* Inline code / token text */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}

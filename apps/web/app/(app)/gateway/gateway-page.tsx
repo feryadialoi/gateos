@@ -1,0 +1,374 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Cable,
+  KeyRound,
+  Plus,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { errorMessage, formatDateTime, relativeTime } from "@/lib/format";
+import { useGatewayCredentials, useGatewayMutations } from "@/lib/queries";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CopyButton, CopyValue } from "@/components/ui/copy-button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { EmptyState } from "@/components/ui/empty-state";
+import { InlineAlert } from "@/components/ui/inline-alert";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+
+export function GatewayPage() {
+  const credentials = useGatewayCredentials();
+  const [createOpen, setCreateOpen] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
+
+  if (credentials.isError) {
+    return (
+      <InlineAlert
+        message={errorMessage(credentials.error)}
+        onRetry={() => void credentials.refetch()}
+        retrying={credentials.isRefetching}
+      />
+    );
+  }
+
+  const items = credentials.data ?? [];
+
+  return (
+    <div className="space-y-6">
+      <p className="text-[13px] text-muted">
+        Gateway credentials are Bearer tokens MCP clients use to reach{" "}
+        <span className="font-mono text-xs text-fg">/mcp</span>. Every tool on
+        every enabled connection is served behind them.
+      </p>
+
+      <EndpointCard />
+
+      <Card>
+        <CardHeader className="flex-row items-center justify-between">
+          <div>
+            <CardTitle>Credentials</CardTitle>
+            <CardDescription>
+              Tokens are shown once at creation, then only as a prefix.
+            </CardDescription>
+          </div>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
+            <Plus />
+            Create
+          </Button>
+        </CardHeader>
+        <CardContent className="pb-4">
+          {credentials.isPending ? (
+            <div className="space-y-2" aria-busy>
+              {Array.from({ length: 2 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full rounded-md" />
+              ))}
+            </div>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={KeyRound}
+              title="No gateway credentials"
+              description="Without a credential no MCP client can call the gateway. Create one and paste it into your client's MCP config."
+              action={<Button onClick={() => setCreateOpen(true)}>Create credential</Button>}
+              hint="Credentials never carry your upstream tokens — they authorize your client only."
+            />
+          ) : (
+            <ul className="overflow-hidden rounded-md border border-line">
+              {items.map((cred) => (
+                <li
+                  key={cred.id}
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-3.5 py-3 last:border-b-0"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-2 text-[13px] font-medium">
+                      <span className="truncate">{cred.name}</span>
+                      {cred.revoked ? (
+                        <Badge variant="danger">Revoked</Badge>
+                      ) : (
+                        <Badge variant="success">Active</Badge>
+                      )}
+                    </p>
+                    <p className="tnum mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-subtle">
+                      <span className="font-mono">{cred.token_prefix}</span>
+                      <span>created {relativeTime(cred.created_at)}</span>
+                      <span>
+                        last used{" "}
+                        {cred.last_used_at ? relativeTime(cred.last_used_at) : "never"}
+                      </span>
+                      {cred.expires_at ? (
+                        <span>expires {formatDateTime(cred.expires_at)}</span>
+                      ) : (
+                        <span>no expiry</span>
+                      )}
+                    </p>
+                  </div>
+                  {!cred.revoked ? (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => setRevokeTarget(cred.id)}
+                    >
+                      <Trash2 />
+                      Revoke
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConnectClientCard />
+
+      <CreateDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <RevokeDialog id={revokeTarget} onClose={() => setRevokeTarget(null)} />
+    </div>
+  );
+}
+
+function EndpointCard() {
+  const dev = "http://localhost:8080/mcp";
+  // The deployment host is filled in by the operator; localhost is the
+  // documented default for development.
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Protocol endpoint</CardTitle>
+        <CardDescription>MCP clients speak JSON-RPC here.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center gap-2 pb-5">
+        <CopyValue value={dev} />
+        <span className="text-xs text-subtle">
+          replace the host with your deployment URL in other environments
+        </span>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ConnectClientCard() {
+  const config = `{
+  "mcpServers": {
+    "stein-gate": {
+      "url": "http://localhost:8080/mcp",
+      "headers": {
+        "Authorization": "Bearer sg_..."
+      }
+    }
+  }
+}`;
+
+  return (
+    <Card>
+      <CardHeader className="flex-row items-center justify-between">
+        <div>
+          <CardTitle>Connect a client</CardTitle>
+          <CardDescription>
+            Example MCP client configuration.
+          </CardDescription>
+        </div>
+        <CopyButton look="text" value={config} label="Copy JSON" />
+      </CardHeader>
+      <CardContent className="pb-5">
+        <pre className="tnum overflow-x-auto rounded-md border border-line bg-raised p-3.5 font-mono text-xs leading-relaxed">
+          {config}
+        </pre>
+        <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-subtle">
+          <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          Replace <span className="font-mono">sg_...</span> with a real credential
+          — the raw token is only shown once when created.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function CreateDialog({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { create } = useGatewayMutations();
+  const [name, setName] = useState("");
+  const [expiry, setExpiry] = useState("");
+  const [created, setCreated] = useState<{ token: string; name: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit() {
+    if (!name.trim()) {
+      setError("Name is required");
+      return;
+    }
+    const result = await create.mutateAsync({
+      name: name.trim(),
+      expires_at: expiry ? new Date(expiry).toISOString() : null,
+    });
+    setCreated({ token: result.token, name: result.name });
+    onOpenChange(false);
+  }
+
+  function reset() {
+    setName("");
+    setExpiry("");
+    setError(null);
+    setCreated(null);
+  }
+
+  return (
+    <Dialog
+      open={open || created !== null}
+      onOpenChange={(next) => {
+        if (!next) reset();
+        onOpenChange(next);
+      }}
+    >
+      {created ? (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Credential created</DialogTitle>
+            <DialogDescription>
+              Copy “{created.name}” now. For security the full token is shown
+              exactly once — closing this window loses it forever.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <p className="font-mono text-sm leading-relaxed text-fg">
+              {created.token}
+              <CopyButton value={created.token} label="Copy token" className="ml-2" />
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <Button onClick={() => { reset(); toast.success("Credential saved for use"); }}>
+              Done, I stored it safely
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      ) : (
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create gateway credential</DialogTitle>
+            <DialogDescription>
+              Give the key a name that identifies the client that will use it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogBody>
+            <form
+              className="grid gap-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void submit().catch((e: unknown) =>
+                  setError(e instanceof Error ? e.message : "Create failed"),
+                );
+              }}
+            >
+              <div className="grid gap-1.5">
+                <Label htmlFor="cred-name">Name</Label>
+                <Input
+                  id="cred-name"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setError(null);
+                  }}
+                  placeholder="e.g. My Claude Key"
+                  maxLength={100}
+                  autoFocus
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <Label htmlFor="cred-expiry">Expiry (optional)</Label>
+                <Input
+                  id="cred-expiry"
+                  type="datetime-local"
+                  value={expiry}
+                  onChange={(e) => setExpiry(e.target.value)}
+                />
+              </div>
+            </form>
+            {error ? (
+              <p role="alert" className="mt-1 text-[13px] text-danger">
+                {error}
+              </p>
+            ) : null}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button onClick={() => void submit()} disabled={create.isPending}>
+              {create.isPending ? "Creating…" : "Create credential"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function RevokeDialog({
+  id,
+  onClose,
+}: {
+  id: string | null;
+  onClose: () => void;
+}) {
+  const { revoke } = useGatewayMutations();
+  const cred = (useGatewayCredentials().data ?? []).find((c) => c.id === id);
+
+  return (
+    <Dialog open={id !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Revoke “{cred?.name ?? "credential"}”?</DialogTitle>
+          <DialogDescription>
+            Clients using this key will immediately receive 401 responses.
+            Revocation cannot be undone — create a new credential instead.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody>
+          <p className="flex items-center gap-2 rounded-md border border-line bg-raised px-3 py-2 text-[13px] text-muted">
+            <Cable className="size-3.5 shrink-0 text-subtle" aria-hidden />
+            Active MCP sessions die mid-stream.
+          </p>
+        </DialogBody>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            variant="destructive-solid"
+            disabled={revoke.isPending}
+            onClick={() => {
+              if (!id) return;
+              void revoke
+                .mutateAsync(id)
+                .then(() => {
+                  toast.success("Credential revoked");
+                  onClose();
+                })
+                .catch((error: unknown) => toast.error(errorMessage(error)));
+            }}
+          >
+            Revoke credential
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
