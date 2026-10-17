@@ -32,9 +32,16 @@ async fn live_notion_discovery_and_dcr() {
         .await
         .expect("live discovery + dynamic registration + authorization url");
 
-    let url = started["authorization_url"].as_str().expect("authorization_url");
+    let url = started["authorization_url"]
+        .as_str()
+        .expect("authorization_url");
     println!("LIVE authorization URL: {url}");
     assert!(url.contains("https://mcp.notion.com/authorize"), "{url}");
     assert!(url.contains("code_challenge_method=S256"));
-    assert!(started["provider"].as_str().expect("provider").contains("mcp.notion.com"));
+    assert!(
+        started["provider"]
+            .as_str()
+            .expect("provider")
+            .contains("mcp.notion.com")
+    );
 }

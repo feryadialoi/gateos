@@ -52,9 +52,18 @@ impl CryptoKeys {
             if part.is_empty() {
                 continue;
             }
-            let (id, b64) = match part.split_once('=') {
-                Some((id, b64)) => (id.trim().to_string(), b64.trim()),
-                None => (active_key_id.to_string(), part),
+            // An `id=base64` tag is only recognized when its '=' sits before
+            // the base64 body. Padded base64 ends with '=' (or '=='), so a
+            // first '=' within the last two characters means we are looking
+            // at plain padding, not a tag — otherwise `openssl rand -base64`
+            // keys would be misread as "tag with empty body".
+            let first_eq = part.find('=');
+            let is_id_tag = first_eq.is_some_and(|index| part.len() - index > 2);
+            let (id, b64) = if is_id_tag {
+                let (id, rest) = part.split_once('=').expect("first_eq present");
+                (id.trim().to_string(), rest.trim())
+            } else {
+                (active_key_id.to_string(), part)
             };
             let key = URL_SAFE_NO_PAD
                 .decode(b64)
@@ -211,6 +220,32 @@ mod tests {
         assert!(ks.decrypt("v1:k1:not-base64!").is_err());
         assert!(ks.decrypt("v2:k1:AAAA").is_err());
         assert!(ks.decrypt("nonsense").is_err());
+    }
+
+    #[test]
+    fn parse_accepts_openssl_style_padded_keys() {
+        // `openssl rand -base64 32` output: STANDARD alphabet with '=' padding.
+        // Regression: the padding '=' was misread as an id= tag separator.
+        use base64::engine::general_purpose::STANDARD;
+        let key = STANDARD.encode([9u8; 32]); // ends with '='
+        let parsed = CryptoKeys::parse(&key, "k1").expect("padded key must parse");
+        assert_eq!(parsed.keys.len(), 1);
+        assert_eq!(parsed.active_key_id, "k1");
+        assert!(parsed.encrypt(b"x").unwrap().starts_with("v1:k1:"));
+    }
+
+    #[test]
+    fn parse_supports_mixed_tagged_and_padded() {
+        // `k1=<unpadded>,k0=<padded>`: rotation list with both notations.
+        use base64::engine::general_purpose::STANDARD;
+        let with_tag = URL_SAFE_NO_PAD.encode([1u8; 32]);
+        let padded = STANDARD.encode([2u8; 32]);
+        let raw = format!("k1={with_tag},k0={padded}");
+        let parsed = CryptoKeys::parse(&raw, "k1").expect("mixed list must parse");
+        assert_eq!(parsed.keys.len(), 2);
+        assert_eq!(parsed.active_key_id, "k1");
+        // new encryptions use the active key
+        assert!(parsed.encrypt(b"y").unwrap().starts_with("v1:k1:"));
     }
 
     #[test]
