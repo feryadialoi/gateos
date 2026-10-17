@@ -56,7 +56,7 @@ const templates = [
 
 type TemplateId = (typeof templates)[number]["id"];
 
-const steps = ["Template", "Details", "Authentication", "Validate", "Review"] as const;
+const railBase = ["Template", "Details", "Authentication", "Validate", "Review"] as const;
 
 type Form = {
   template: TemplateId;
@@ -92,6 +92,13 @@ export function NewConnectionWizard() {
   const [stepError, setStepError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
   const [validating, setValidating] = useState(false);
+
+  const isOauth = form.auth_type === "oauth";
+  // For OAuth connections the pre-consent recheck is meaningless: the provider
+  // only speaks MCP after the user consents. Slot 3 becomes "Authorize".
+  const railSteps = isOauth
+    ? (["Template", "Details", "Authentication", "Authorize", "Review"] as const)
+    : railBase;
 
   const patch = (partial: Partial<Form>) => {
     setForm((prev) => ({ ...prev, ...partial }));
@@ -225,6 +232,7 @@ export function NewConnectionWizard() {
       case 2:
         return submitAuth();
       case 3:
+        if (form.auth_type === "oauth") return setStep(4);
         if (testResult?.ok) return setStep(4);
         return void runValidation();
       case 4:
@@ -244,16 +252,18 @@ export function NewConnectionWizard() {
       : step === 2
         ? "Next"
         : step === 3
-          ? testResult?.ok
+          ? form.auth_type === "oauth"
             ? "Continue"
-            : "Validate again"
+            : testResult?.ok
+              ? "Continue"
+              : "Re-run check"
           : "Create connection";
 
   return (
     <Card className="overflow-hidden">
       {/* progress */}
       <div className="flex items-center gap-1 border-b border-line px-6 py-4">
-        {steps.map((label, i) => (
+        {railSteps.map((label, i) => (
           <div key={label} className="flex min-w-0 flex-1 items-center gap-1">
             <button
               type="button"
@@ -280,7 +290,7 @@ export function NewConnectionWizard() {
               </span>
               <span className="hidden truncate sm:inline">{label}</span>
             </button>
-            {i < steps.length - 1 ? (
+            {i < railSteps.length - 1 ? (
               <span
                 aria-hidden
                 className={cn("h-px flex-1", i < step ? "bg-accent/40" : "bg-line")}
@@ -413,7 +423,19 @@ export function NewConnectionWizard() {
           </StepShell>
         ) : null}
 
-        {step === 3 ? (
+        {step === 3 && isOauth ? (
+          <StepShell
+            title="Authorize"
+            description="Reachability is checked during authorization, not before."
+          >
+            <div className="rounded-md border border-line bg-raised px-3.5 py-3 text-[13px] text-muted">
+              When you create the connection the provider&apos;s consent screen
+              opens. Approving it stores encrypted tokens for this connection —
+              no pre-check is needed here.
+            </div>
+          </StepShell>
+        ) : null}
+        {step === 3 && !isOauth ? (
           <StepShell
             title="Validate"
             description="A reachability and handshake check. Nothing is saved yet."
@@ -446,7 +468,11 @@ export function NewConnectionWizard() {
               </Row>
               <Row label="Auth">
                 <Badge variant={form.auth_type === "bearer" ? "info" : "default"}>
-                  {form.auth_type === "bearer" ? "bearer token" : "none"}
+                  {form.auth_type === "bearer"
+                    ? "bearer token"
+                    : form.auth_type === "oauth"
+                      ? "provider sign-in (OAuth)"
+                      : "none"}
                 </Badge>
               </Row>
               {form.description.trim() ? (
@@ -487,7 +513,7 @@ export function NewConnectionWizard() {
           Back
         </Button>
         <div className="flex items-center gap-2">
-          {step === 3 ? (
+          {step === 3 && form.auth_type !== "oauth" ? (
             <Button variant="secondary" onClick={() => void runValidation()} disabled={validating}>
               Re-run check
             </Button>
@@ -500,7 +526,11 @@ export function NewConnectionWizard() {
           ) : (
             <Button
               onClick={advance}
-              disabled={step === 3 && (validating || (!!testResult && !testResult.ok))}
+              disabled={
+          step === 3 &&
+          form.auth_type !== "oauth" &&
+          (validating || (!!testResult && !testResult.ok))
+        }
               form={step === 1 || step === 2 ? "wizard-step" : undefined}
             >
               {step === 4 ? <Check /> : null}
@@ -559,6 +589,12 @@ function AuthTypePicker({
       title: "Bearer token",
       description: "Gateway sends Authorization: Bearer <token>.",
       icon: KeyRound,
+    },
+    {
+      value: "oauth",
+      title: "Provider sign-in",
+      description: "OAuth with the provider (e.g. Notion). You consent in the provider window.",
+      icon: PlugZap,
     },
   ];
 
