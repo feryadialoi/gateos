@@ -39,7 +39,10 @@ pub struct SessionRegistry {
 fn new_session_id() -> String {
     // 128-bit CSPRNG hex id crafted so that knowledge of it alone is not an
     // authentication primitive (bearer tokens are re-checked per request).
-    crate::platform::crypto::generate_token("").get(1..33).unwrap_or_default().to_string()
+    crate::platform::crypto::generate_token("")
+        .get(1..33)
+        .unwrap_or_default()
+        .to_string()
 }
 
 impl SessionRegistry {
@@ -65,7 +68,8 @@ impl SessionRegistry {
             }
         }
         let id = new_session_id();
-        self.sessions.insert(id.clone(), McpSession::new(owner_user_id, protocol_version));
+        self.sessions
+            .insert(id.clone(), McpSession::new(owner_user_id, protocol_version));
         id
     }
 
@@ -110,7 +114,10 @@ mod tests {
     #[test]
     fn unknown_ids_are_rejected() {
         let registry = SessionRegistry::new();
-        assert!(!registry.remove("missing"), "removing unknown id must report false");
+        assert!(
+            !registry.remove("missing"),
+            "removing unknown id must report false"
+        );
         assert!(registry.get("missing").is_none());
     }
 

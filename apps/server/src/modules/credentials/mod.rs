@@ -37,10 +37,7 @@ impl CredentialEncryption {
         // 32 zero bytes are never a real operational key; the identity of this
         // instance marks the vault as intentionally unavailable.
         let keys = crate::platform::crypto::CryptoKeys::parse(
-            &base64::Engine::encode(
-                &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-                [0u8; 32],
-            ),
+            &base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, [0u8; 32]),
             "unconfigured",
         )
         .expect("32 zero bytes are always a valid key");
@@ -52,11 +49,17 @@ impl CredentialEncryption {
         &self.keys.active_key_id
     }
 
-    pub fn encrypt_secret(&self, secret: &str) -> Result<String, crate::platform::crypto::CryptoError> {
+    pub fn encrypt_secret(
+        &self,
+        secret: &str,
+    ) -> Result<String, crate::platform::crypto::CryptoError> {
         self.keys.encrypt(secret.as_bytes())
     }
 
-    pub fn decrypt_secret(&self, envelope: &str) -> Result<String, crate::platform::crypto::CryptoError> {
+    pub fn decrypt_secret(
+        &self,
+        envelope: &str,
+    ) -> Result<String, crate::platform::crypto::CryptoError> {
         let bytes = self.keys.decrypt(envelope)?;
         String::from_utf8(bytes).map_err(|_| crate::platform::crypto::CryptoError::Encrypt)
     }
@@ -101,7 +104,9 @@ impl From<GatewayCredentialsError> for crate::platform::ApiError {
         use crate::platform::ApiError;
         match &err {
             GatewayCredentialsError::Validation(m) => ApiError::validation(m.clone()),
-            GatewayCredentialsError::Database(e) => ApiError::internal(format!("database error: {e}")),
+            GatewayCredentialsError::Database(e) => {
+                ApiError::internal(format!("database error: {e}"))
+            }
             GatewayCredentialsError::NotConfigured => {
                 ApiError::internal("credential encryption not configured")
             }

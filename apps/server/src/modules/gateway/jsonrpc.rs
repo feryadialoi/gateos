@@ -51,19 +51,35 @@ pub struct RpcError {
 
 impl RpcError {
     pub fn method_not_found() -> Self {
-        Self { code: -32601, message: "Method not found".into(), data: None }
+        Self {
+            code: -32601,
+            message: "Method not found".into(),
+            data: None,
+        }
     }
 
     pub fn invalid_params() -> Self {
-        Self { code: -32602, message: "Invalid params".into(), data: None }
+        Self {
+            code: -32602,
+            message: "Invalid params".into(),
+            data: None,
+        }
     }
 
     pub fn internal() -> Self {
-        Self { code: -32603, message: "Internal error".into(), data: None }
+        Self {
+            code: -32603,
+            message: "Internal error".into(),
+            data: None,
+        }
     }
 
     pub fn tool_execution(message: String) -> Self {
-        Self { code: -32000, message, data: None }
+        Self {
+            code: -32000,
+            message,
+            data: None,
+        }
     }
 }
 
@@ -80,11 +96,21 @@ pub struct OutboundResponse {
 
 impl OutboundResponse {
     pub fn success(id: Option<IdValue>, result: Value) -> Self {
-        Self { jsonrpc: "2.0", id, result: Some(result), error: None }
+        Self {
+            jsonrpc: "2.0",
+            id,
+            result: Some(result),
+            error: None,
+        }
     }
 
     pub fn failure(id: Option<IdValue>, error: RpcError) -> Self {
-        Self { jsonrpc: "2.0", id, result: None, error: Some(error) }
+        Self {
+            jsonrpc: "2.0",
+            id,
+            result: None,
+            error: Some(error),
+        }
     }
 }
 
@@ -94,17 +120,15 @@ mod tests {
 
     #[test]
     fn parses_requests_and_notifications() {
-        let req: InboundMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#,
-        )
-        .unwrap();
+        let req: InboundMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#)
+                .unwrap();
         assert!(req.is_request());
         assert_eq!(req.id, Some(IdValue::Number(1)));
 
-        let notif: InboundMessage = serde_json::from_str(
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-        )
-        .unwrap();
+        let notif: InboundMessage =
+            serde_json::from_str(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
+                .unwrap();
         assert!(!notif.is_request());
         assert_eq!(notif.method, "notifications/initialized");
     }
@@ -118,10 +142,8 @@ mod tests {
 
     #[test]
     fn success_response_shape() {
-        let response = OutboundResponse::success(
-            Some(IdValue::Number(3)),
-            serde_json::json!({ "tools": [] }),
-        );
+        let response =
+            OutboundResponse::success(Some(IdValue::Number(3)), serde_json::json!({ "tools": [] }));
         let json = serde_json::to_value(&response).unwrap();
         assert_eq!(json["jsonrpc"], "2.0");
         assert_eq!(json["id"], 3);
@@ -131,7 +153,8 @@ mod tests {
 
     #[test]
     fn error_response_shape() {
-        let response = OutboundResponse::failure(Some(IdValue::Number(1)), RpcError::method_not_found());
+        let response =
+            OutboundResponse::failure(Some(IdValue::Number(1)), RpcError::method_not_found());
         let json = serde_json::to_value(&response).unwrap();
         assert_eq!(json["error"]["code"], -32601);
         assert!(json.get("result").is_none());

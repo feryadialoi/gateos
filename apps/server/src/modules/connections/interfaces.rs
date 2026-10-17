@@ -1,8 +1,8 @@
 //! Connections HTTP interfaces: contract endpoints + /explorer tools list.
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -162,7 +162,10 @@ pub fn routes() -> axum::Router<AppState> {
             "/api/v1/connections",
             axum::routing::get(list_connections).post(create_connection),
         )
-        .route("/api/v1/connections/validate", axum::routing::post(validate_connection))
+        .route(
+            "/api/v1/connections/validate",
+            axum::routing::post(validate_connection),
+        )
         .route(
             "/api/v1/connections/{id}",
             axum::routing::get(get_connection)
@@ -177,7 +180,10 @@ pub fn routes() -> axum::Router<AppState> {
             "/api/v1/connections/{id}/disable",
             axum::routing::post(disable_connection),
         )
-        .route("/api/v1/connections/{id}/test", axum::routing::post(test_connection))
+        .route(
+            "/api/v1/connections/{id}/test",
+            axum::routing::post(test_connection),
+        )
         .route(
             "/api/v1/connections/{id}/refresh",
             axum::routing::post(refresh_connection),

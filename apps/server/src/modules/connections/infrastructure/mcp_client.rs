@@ -11,8 +11,8 @@ use dashmap::DashMap;
 use rmcp::model::CallToolResult;
 use rmcp::model::ProtocolVersion;
 use rmcp::service::{ClientLifecycleMode, RoleClient, RunningService, serve_client_with_lifecycle};
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use uuid::Uuid;
 
 use crate::platform::ssrf::{PublicDnsResolver, SsrfPolicy};
@@ -92,21 +92,24 @@ impl UpstreamManager {
         let cancel_token = service.cancellation_token();
 
         // Cap the cache: evict expired/oldest first.
-        if self.cache.len() >= MAX_CACHED {
-            if let Some(oldest_id) = self
-                .cache
-                .iter()
-                .min_by_key(|entry| entry.value().created_at)
-                .map(|entry| *entry.key())
-            {
-                if let Some((_, evicted)) = self.cache.remove(&oldest_id) {
-                    evicted.terminate();
-                }
-            }
+        let oldest = self
+            .cache
+            .iter()
+            .min_by_key(|entry| entry.value().created_at)
+            .map(|entry| *entry.key())
+            .filter(|_| self.cache.len() >= MAX_CACHED);
+        if let Some(oldest_id) = oldest
+            && let Some((_, evicted)) = self.cache.remove(&oldest_id)
+        {
+            evicted.terminate();
         }
         self.cache.insert(
             connection_id,
-            CachedUpstream { service: Arc::clone(&service), cancel_token, created_at: Instant::now() },
+            CachedUpstream {
+                service: Arc::clone(&service),
+                cancel_token,
+                created_at: Instant::now(),
+            },
         );
         Ok(service)
     }
@@ -149,11 +152,12 @@ impl UpstreamManager {
             .await
             .map_err(|e| UpstreamError::Other(e.to_string()));
 
-        let params: rmcp::model::CallToolRequestParams = serde_json::from_value(serde_json::json!({
-            "name": tool_name,
-            "arguments": arguments
-        }))
-        .map_err(|e| UpstreamError::Other(format!("invalid tool arguments: {e}")))?;
+        let params: rmcp::model::CallToolRequestParams =
+            serde_json::from_value(serde_json::json!({
+                "name": tool_name,
+                "arguments": arguments
+            }))
+            .map_err(|e| UpstreamError::Other(format!("invalid tool arguments: {e}")))?;
 
         let future = service.call_tool(params);
         let _permit = permit;
@@ -190,11 +194,10 @@ impl UpstreamManager {
             .map_err(|e| UpstreamError::Other(e.to_string()))?;
         let _held = permit; // held for the duration of initialize
 
-        let mut transport_config =
-            StreamableHttpClientTransportConfig::with_uri(url.to_string())
-                .reinit_on_expired_session(true)
-                .control_request_timeout(CONTROL_TIMEOUT)
-                .max_sse_event_size(8 * 1024 * 1024);
+        let mut transport_config = StreamableHttpClientTransportConfig::with_uri(url.to_string())
+            .reinit_on_expired_session(true)
+            .control_request_timeout(CONTROL_TIMEOUT)
+            .max_sse_event_size(8 * 1024 * 1024);
         if let Some(token) = bearer_token {
             // The config expects the token WITHOUT the "Bearer " prefix.
             transport_config = transport_config.auth_header(token);
@@ -230,5 +233,3 @@ impl UpstreamManager {
         ))
     }
 }
-
-

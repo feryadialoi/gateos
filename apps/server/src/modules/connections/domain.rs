@@ -187,7 +187,10 @@ mod tests {
     #[test]
     fn tool_names_are_namespaced_and_sanitized() {
         assert_eq!(gateway_tool_name("notion", "search"), "notion__search");
-        assert_eq!(gateway_tool_name("notion", "create page"), "notion__create_page");
+        assert_eq!(
+            gateway_tool_name("notion", "create page"),
+            "notion__create_page"
+        );
         assert_eq!(gateway_tool_name("test_red", "x.y"), "test_red__x_y");
         let long = "a".repeat(30);
         let name = gateway_tool_name(&long, &("b".repeat(40)));
@@ -198,6 +201,9 @@ mod tests {
     #[test]
     fn tool_names_do_not_allow_other_characters() {
         let name = gateway_tool_name("s", "🚀rock");
-        assert!(name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+        assert!(
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        );
     }
 }

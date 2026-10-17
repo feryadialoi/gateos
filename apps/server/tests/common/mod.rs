@@ -1,0 +1,139 @@
+//! Shared helpers for integration tests against real PostgreSQL.
+
+use std::sync::Arc;
+
+use stein_gate_server::app_state::AppState;
+use stein_gate_server::config::{Config, EncryptionConfig, GoogleConfig};
+use stein_gate_server::modules::connections::application::ConnectionsService;
+use stein_gate_server::modules::connections::domain::ConnectionInput;
+use stein_gate_server::modules::connections::infrastructure::mcp_client::UpstreamManager;
+use stein_gate_server::modules::credentials::CredentialEncryption;
+use stein_gate_server::platform::ssrf::SsrfPolicy;
+
+/// Resolve the test database URL; tests skip (return) when absent.
+pub fn test_database_url() -> Option<String> {
+    std::env::var("STEIN_GATE_TEST_DATABASE_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+
+/// Runs migrations on the given pool (idempotent).
+pub async fn migrate(pool: &sqlx::PgPool) {
+    sqlx::migrate!("./migrations")
+        .run(pool)
+        .await
+        .expect("migrations");
+}
+
+/// Builds a fully wired AppState against the test database.
+pub async fn app_state(database_url: &str) -> AppState {
+    let pool = stein_gate_server::platform::db::create_pool(database_url)
+        .await
+        .expect("connect to test database");
+    migrate(&pool).await;
+
+    let env_encryption = EncryptionConfig {
+        keys_b64: Some(base64::Engine::encode(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+            [7u8; 32],
+        )),
+        key_id: "test-key".into(),
+    };
+    let encryption =
+        Arc::new(CredentialEncryption::from_config(&env_encryption).expect("test encryption keys"));
+
+    // Tests exercise local stub upstreams, so private networks are allowed.
+    let policy = SsrfPolicy {
+        allow_private_networks: true,
+    };
+    let upstream = Arc::new(UpstreamManager::new(policy));
+
+    let identity = Arc::new(
+        stein_gate_server::modules::identity::application::IdentityService::new(
+            pool.clone(),
+            // Never used in tests without Google creds: flows fail cleanly.
+            Arc::new(
+                stein_gate_server::modules::identity::infrastructure::oidc::LazyOidc::new(
+                    stein_gate_server::modules::identity::infrastructure::oidc::OidcSettings {
+                        issuer: "http://127.0.0.1:1".into(),
+                        client_id: None,
+                        client_secret: None,
+                        redirect_url: "http://127.0.0.1:1/".into(),
+                    },
+                ),
+            ),
+            std::time::Duration::from_secs(3600),
+            url::Url::parse("http://localhost:3000").unwrap(),
+        ),
+    );
+
+    let gateway_credentials = Arc::new(
+        stein_gate_server::modules::credentials::GatewayCredentialService::new(pool.clone()),
+    );
+    let connections = Arc::new(ConnectionsService::new(
+        pool.clone(),
+        upstream,
+        policy,
+        encryption,
+    ));
+
+    AppState {
+        config: Arc::new(Config {
+            environment: stein_gate_server::config::Environment::Development,
+            database_url: database_url.to_string(),
+            bind_addr: "127.0.0.1:0".into(),
+            browser_base_url: url::Url::parse("http://localhost:3000").unwrap(),
+            session_ttl: std::time::Duration::from_secs(3600),
+            allow_private_networks: true,
+            allowed_origins: vec!["http://localhost:3000".to_string()],
+            google: GoogleConfig::default(),
+            encryption: env_encryption.clone(),
+            log_level: "warn".into(),
+        }),
+        pool,
+        metrics: Arc::new(stein_gate_server::platform::Metrics::new()),
+        identity,
+        gateway_credentials,
+        connections,
+        core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
+    }
+}
+
+/// Creates a user row directly (test provisioning; not the OIDC path).
+pub async fn provision_user(pool: &sqlx::PgPool, email: &str) -> uuid::Uuid {
+    let id: uuid::Uuid = sqlx::query_scalar(
+        "INSERT INTO users (email, display_name) VALUES ($1, $2) \
+         ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name \
+         RETURNING id",
+    )
+    .bind(email)
+    .bind(email.split('@').next().unwrap_or(email))
+    .fetch_one(pool)
+    .await
+    .expect("provision user");
+    id
+}
+
+pub fn connection_input(
+    display_name: &str,
+    server_url: &str,
+    auth_type: &str,
+    credential: Option<&str>,
+) -> ConnectionInput {
+    ConnectionInput {
+        display_name: display_name.to_string(),
+        description: None,
+        server_url: server_url.to_string(),
+        auth_type: auth_type.to_string(),
+        credential: credential.map(ToString::to_string),
+    }
+}
+
+/// Unique suffix to keep test data isolated between runs.
+pub fn unique() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .subsec_nanos();
+    format!("t{nanos:x}")
+}

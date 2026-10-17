@@ -51,7 +51,7 @@ pub enum IdentityError {
 
 impl From<IdentityError> for crate::platform::ApiError {
     fn from(err: IdentityError) -> Self {
-        use crate::platform::{api_error::ApiErrorCode, ApiError};
+        use crate::platform::{ApiError, api_error::ApiErrorCode};
         match &err {
             IdentityError::InvalidFlow => ApiError::new(
                 axum::http::StatusCode::UNAUTHORIZED,

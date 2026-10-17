@@ -4,19 +4,17 @@
 
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{header, HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::Value;
 
 use crate::app_state::AppState;
 use crate::modules::gateway::jsonrpc::{IdValue, InboundMessage, OutboundResponse, RpcError};
-use crate::modules::gateway::sessions::SessionRegistry;
 use crate::platform::ApiError;
 use crate::platform::metrics::ToolCallOutcome;
 
 /// Protocol versions this gateway's downstream surface supports (ADR-0003).
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
-const DEFAULT_VERSION: &str = "2025-03-26";
 
 /// Responses listing supported protocol versions (spec server-validation rule).
 fn mcp_supported_response() -> Response {
@@ -31,12 +29,16 @@ fn mcp_supported_response() -> Response {
 }
 
 fn rpc_response(response: OutboundResponse, session_header: Option<String>) -> Response {
-    let mut response = (StatusCode::OK, axum::Json(serde_json::to_value(response).expect("serializable")))
+    let mut response = (
+        StatusCode::OK,
+        axum::Json(serde_json::to_value(response).expect("serializable")),
+    )
         .into_response();
     if let Some(session_id) = session_header {
-        response
-            .headers_mut()
-            .insert("Mcp-Session-Id", header::HeaderValue::from_str(&session_id).expect("ascii"));
+        response.headers_mut().insert(
+            "Mcp-Session-Id",
+            header::HeaderValue::from_str(&session_id).expect("ascii"),
+        );
     }
     response
 }
@@ -44,10 +46,9 @@ fn rpc_response(response: OutboundResponse, session_header: Option<String>) -> R
 /// POST /mcp — all JSON-RPC traffic.
 pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     // ---- 1) Origin validation (DNS-rebinding mitigation; 403 per spec).
-    if let Some(origin) = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) {
-        if !origin_allowed(&state, origin) {
-            return StatusCode::FORBIDDEN.into_response();
-        }
+    let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    if origin.is_some_and(|origin| !origin_allowed(&state, origin)) {
+        return StatusCode::FORBIDDEN.into_response();
     }
 
     // ---- 2) Bearer authentication: SHA-256 verifier lookup, revocation checks.
@@ -71,7 +72,9 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
     {
         let service = state.gateway_credentials.clone();
         let id = verifier.id;
-        tokio::spawn(async move { service.record_use(id).await; });
+        tokio::spawn(async move {
+            service.record_use(id).await;
+        });
     }
 
     // ---- 3) Per-credential rate limit.
@@ -140,9 +143,7 @@ pub async fn delete_mcp(State(state): State<AppState>, headers: HeaderMap) -> Re
     let session_id = session_id_from(&headers);
     match session_id.map(|id| (id.clone(), state.core.sessions.remove(&id))) {
         Some((_, true)) => StatusCode::NO_CONTENT.into_response(),
-        Some((_, false)) | None => {
-            bad_request("missing or unknown Mcp-Session-Id header".into())
-        }
+        Some((_, false)) | None => bad_request("missing or unknown Mcp-Session-Id header".into()),
     }
 }
 
@@ -151,7 +152,10 @@ pub fn method_405() -> Response {
 }
 
 fn session_id_from(headers: &HeaderMap) -> Option<String> {
-    headers.get("Mcp-Session-Id").and_then(|v| v.to_str().ok()).map(ToString::to_string)
+    headers
+        .get("Mcp-Session-Id")
+        .and_then(|v| v.to_str().ok())
+        .map(ToString::to_string)
 }
 
 fn origin_allowed(state: &AppState, origin: &str) -> bool {
@@ -159,10 +163,12 @@ fn origin_allowed(state: &AppState, origin: &str) -> bool {
     if allowed.is_empty() {
         return true; // no restriction configured (dev default includes localhost)
     }
-    allowed.iter().any(|allowed_origin| match allowed_origin.ends_with('*') {
-        true => origin.starts_with(allowed_origin.trim_end_matches('*')),
-        false => origin == allowed_origin.as_str(),
-    })
+    allowed
+        .iter()
+        .any(|allowed_origin| match allowed_origin.ends_with('*') {
+            true => origin.starts_with(allowed_origin.trim_end_matches('*')),
+            false => origin == allowed_origin.as_str(),
+        })
 }
 
 fn unauthorized_response() -> Response {
@@ -173,14 +179,19 @@ fn unauthorized_response() -> Response {
         })),
     )
         .into_response();
-    response
-        .headers_mut()
-        .insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Bearer"));
+    response.headers_mut().insert(
+        header::WWW_AUTHENTICATE,
+        header::HeaderValue::from_static("Bearer"),
+    );
     response
 }
 
 fn bad_request(message: String) -> Response {
-    (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({ "error": message }))).into_response()
+    (
+        StatusCode::BAD_REQUEST,
+        axum::Json(serde_json::json!({ "error": message })),
+    )
+        .into_response()
 }
 
 enum DispatchResult {
@@ -199,8 +210,12 @@ async fn handle_message(
     let id = message.id.clone();
 
     match message.method.as_str() {
-        "initialize" => handle_initialize(&state, verifier, is_request, id, message.params.clone()).await,
-        "notifications/initialized" | "notifications/cancelled" | "notifications/progress"
+        "initialize" => {
+            handle_initialize(&state, verifier, is_request, id, message.params.clone()).await
+        }
+        "notifications/initialized"
+        | "notifications/cancelled"
+        | "notifications/progress"
         | "notifications/roots/list_changed" => {
             if is_request {
                 DispatchResult::Error(RpcError::invalid_params())
@@ -228,7 +243,14 @@ async fn handle_message(
             if !is_request {
                 return DispatchResult::Accepted;
             }
-            handle_tools_call(&state, verifier, id, message.params.clone(), protocol_header).await
+            handle_tools_call(
+                &state,
+                verifier,
+                id,
+                message.params.clone(),
+                protocol_header,
+            )
+            .await
         }
         "resources/list" | "prompts/list" | "resources/read" | "prompts/get" => {
             // Resource/prompt proxying is out of the MVP surface (ADR-0005):
@@ -276,7 +298,10 @@ async fn handle_initialize(
         None => "2025-11-25",
     };
 
-    let session_id = state.core.sessions.create(verifier.owner_user_id, chosen.to_string());
+    let session_id = state
+        .core
+        .sessions
+        .create(verifier.owner_user_id, chosen.to_string());
 
     let result = serde_json::json!({
         "protocolVersion": chosen,
@@ -288,7 +313,10 @@ async fn handle_initialize(
             "version": env!("CARGO_PKG_VERSION")
         }
     });
-    DispatchResult::Response(rpc_response(OutboundResponse::success(id, result), Some(session_id)))
+    DispatchResult::Response(rpc_response(
+        OutboundResponse::success(id, result),
+        Some(session_id),
+    ))
 }
 
 async fn handle_tools_list(
@@ -297,7 +325,11 @@ async fn handle_tools_list(
     id: Option<IdValue>,
 ) -> DispatchResult {
     // Live-first aggregation with snapshot fallback per connection.
-    match state.connections.gateway_visible_tools(verifier.owner_user_id).await {
+    match state
+        .connections
+        .gateway_visible_tools(verifier.owner_user_id)
+        .await
+    {
         Ok(tools) => {
             let tool_entries: Vec<Value> = tools
                 .iter()
@@ -317,7 +349,9 @@ async fn handle_tools_list(
         }
         Err(e) => {
             state.metrics.record_tool_call(ToolCallOutcome::Error);
-            DispatchResult::Error(RpcError::internal_data(format!("failed to aggregate tools: {e}")))
+            DispatchResult::Error(RpcError::internal_data(format!(
+                "failed to aggregate tools: {e}"
+            )))
         }
     }
 }
@@ -361,7 +395,9 @@ async fn handle_tools_call(
         }
         Err(e) => {
             state.metrics.record_tool_call(ToolCallOutcome::Rejected);
-            return DispatchResult::Error(RpcError::internal_data(format!("tool resolution failed: {e}")));
+            return DispatchResult::Error(RpcError::internal_data(format!(
+                "tool resolution failed: {e}"
+            )));
         }
     };
 
@@ -409,13 +445,12 @@ async fn handle_tools_call(
                 serde_json::json!({ "tool": upstream_tool, "ok": true }),
             )
             .await;
-            let mut result_json =
+            let result_json =
                 serde_json::to_value(&result).unwrap_or_else(|_| serde_json::json!({}));
-            // Internal marker parity: reflect isError when present.
-            if let Some(is_error) = result_json.get("isError").and_then(Value::as_bool) {
-                let _ = is_error;
-            }
-            DispatchResult::Response(rpc_response(OutboundResponse::success(id, result_json), None))
+            DispatchResult::Response(rpc_response(
+                OutboundResponse::success(id, result_json),
+                None,
+            ))
         }
         Err(e) => {
             state.metrics.record_tool_call(ToolCallOutcome::Error);

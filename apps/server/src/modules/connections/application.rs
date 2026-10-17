@@ -10,7 +10,9 @@ use std::time::Instant;
 use serde_json::Value;
 use uuid::Uuid;
 
-use super::domain::{gateway_tool_name, sanitize_tool_part, Connection, ConnectionError, ConnectionInput, TestResult};
+use super::domain::{
+    Connection, ConnectionError, ConnectionInput, TestResult, gateway_tool_name, sanitize_tool_part,
+};
 use super::infrastructure as repo;
 use super::infrastructure::mcp_client::{UpstreamError, UpstreamManager};
 use crate::modules::credentials::CredentialEncryption;
@@ -36,15 +38,25 @@ impl ConnectionsService {
         policy: crate::platform::ssrf::SsrfPolicy,
         encryption: Arc<CredentialEncryption>,
     ) -> Self {
-        Self { pool, upstream, policy, encryption }
+        Self {
+            pool,
+            upstream,
+            policy,
+            encryption,
+        }
     }
 
     // -----------------------------------------------------------------------
     // CRUD
     // -----------------------------------------------------------------------
 
-    pub async fn create(&self, owner_user_id: Uuid, input: ConnectionInput) -> Result<Value, ConnectionError> {
-        let (display_name, description, url, auth_type, secret) = validate_input(&self.policy, &input)?;
+    pub async fn create(
+        &self,
+        owner_user_id: Uuid,
+        input: ConnectionInput,
+    ) -> Result<Value, ConnectionError> {
+        let (display_name, description, url, auth_type, secret) =
+            validate_input(&self.policy, &input)?;
 
         // Slug generation is rename-stable: derived once from the display name;
         // on slug collision (per owner) a short random suffix is appended.
@@ -109,7 +121,8 @@ impl ConnectionsService {
         id: Uuid,
         input: ConnectionInput,
     ) -> Result<Value, ConnectionError> {
-        let (display_name, description, url, auth_type, secret) = validate_input(&self.policy, &input)?;
+        let (display_name, description, url, auth_type, secret) =
+            validate_input(&self.policy, &input)?;
 
         let existing = repo::find_owned(&self.pool, owner_user_id, id)
             .await?
@@ -191,7 +204,11 @@ impl ConnectionsService {
     ) -> Result<Option<Value>, ConnectionError> {
         self.upstream.invalidate(id);
         let row = repo::set_enabled(&self.pool, owner_user_id, id, enabled).await?;
-        let action = if enabled { "connection.enabled" } else { "connection.disabled" };
+        let action = if enabled {
+            "connection.enabled"
+        } else {
+            "connection.disabled"
+        };
         crate::modules::audit::record(
             &self.pool,
             Some(owner_user_id),
@@ -261,7 +278,9 @@ impl ConnectionsService {
         let bearer = self.load_bearer(&connection).await?;
         // A fresh session captures current server metadata.
         self.upstream.invalidate(id);
-        let service = self.connect_timed(&connection.server_url, bearer.clone()).await?;
+        let service = self
+            .connect_timed(&connection.server_url, bearer.clone())
+            .await?;
 
         let peer = service.peer();
         let tools = tokio::time::timeout(std::time::Duration::from_secs(30), peer.list_all_tools())
@@ -275,10 +294,11 @@ impl ConnectionsService {
             .collect::<Result<Vec<_>, _>>()
             .map_err(|e| ConnectionError::Upstream(format!("tool serialization failed: {e}")))?;
 
-        let (server_name, server_version, protocol_version) = UpstreamManager::server_info(service.as_ref())
-            .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
+        let (server_name, server_version, protocol_version) =
+            UpstreamManager::server_info(service.as_ref())
+                .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
 
-        let captured_at = crate::modules::catalog::store_snapshot(
+        let _captured_at = crate::modules::catalog::store_snapshot(
             &self.pool,
             id,
             Some(server_name.as_str()),
@@ -304,7 +324,11 @@ impl ConnectionsService {
     }
 
     /// Latest capability snapshot for an owned connection (never 404s empty).
-    pub async fn capabilities(&self, owner_user_id: Uuid, id: Uuid) -> Result<Value, ConnectionError> {
+    pub async fn capabilities(
+        &self,
+        owner_user_id: Uuid,
+        id: Uuid,
+    ) -> Result<Value, ConnectionError> {
         // Ownership check happens inside the catalog query join; still return
         // 404 for unknown ids to keep contract behavior uniform.
         let exists = repo::find_owned(&self.pool, owner_user_id, id)
@@ -387,7 +411,7 @@ impl ConnectionsService {
             };
 
             for (tool_name, title, description, input_schema) in tools {
-                let mut gateway_name = gateway_tool_name(&connection.slug, &tool_name);
+                let gateway_name = gateway_tool_name(&connection.slug, &tool_name);
                 if !seen.insert(gateway_name.clone()) {
                     continue;
                 }
@@ -414,11 +438,10 @@ impl ConnectionsService {
         let bearer = self.load_bearer(connection).await?;
         let service = self.connect_timed(&connection.server_url, bearer).await?;
         let peer = service.peer();
-        let tools =
-            tokio::time::timeout(std::time::Duration::from_secs(5), peer.list_all_tools())
-                .await
-                .map_err(|_| ConnectionError::Upstream("discovery timed out".into()))?
-                .map_err(|e| ConnectionError::Upstream(format!("list tools failed: {e}")))?;
+        let tools = tokio::time::timeout(std::time::Duration::from_secs(5), peer.list_all_tools())
+            .await
+            .map_err(|_| ConnectionError::Upstream("discovery timed out".into()))?
+            .map_err(|e| ConnectionError::Upstream(format!("list tools failed: {e}")))?;
         Ok(tools
             .iter()
             .flat_map(|tool| {
@@ -428,7 +451,10 @@ impl ConnectionsService {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string();
-                    let title = t.get("title").and_then(Value::as_str).map(ToString::to_string);
+                    let title = t
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .map(ToString::to_string);
                     let description = t
                         .get("description")
                         .and_then(Value::as_str)
@@ -451,16 +477,20 @@ impl ConnectionsService {
         owner_user_id: Uuid,
         connection_id: Uuid,
     ) -> Result<Vec<(String, Option<String>, String, Value)>, ConnectionError> {
-        let row = crate::modules::catalog::latest_for_owner(&self.pool, owner_user_id, connection_id)
-            .await
-            .map_err(ConnectionError::from)?;
+        let row =
+            crate::modules::catalog::latest_for_owner(&self.pool, owner_user_id, connection_id)
+                .await
+                .map_err(ConnectionError::from)?;
         Ok(row
             .map(|row| row.tools.as_array().cloned().unwrap_or_default())
             .unwrap_or_default()
             .into_iter()
             .filter_map(|t| {
                 let name = t.get("name")?.as_str()?.to_string();
-                let title = t.get("title").and_then(Value::as_str).map(ToString::to_string);
+                let title = t
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .map(ToString::to_string);
                 let description = t
                     .get("description")
                     .and_then(Value::as_str)
@@ -477,23 +507,24 @@ impl ConnectionsService {
     }
 
     /// Decrypted bearer token for a live connection (in-memory only).
-    pub async fn load_bearer(&self, connection: &Connection) -> Result<Option<String>, ConnectionError> {
+    pub async fn load_bearer(
+        &self,
+        connection: &Connection,
+    ) -> Result<Option<String>, ConnectionError> {
         if connection.auth_type != "bearer" {
             return Ok(None);
         }
-        let (ciphertext, _) = repo::credential_for_owner(
-            &self.pool,
-            connection.owner_user_id,
-            connection.id,
-        )
-        .await?
-        .ok_or_else(|| {
-            ConnectionError::Upstream("connection requires a credential that is not stored".into())
+        let (ciphertext, _) =
+            repo::credential_for_owner(&self.pool, connection.owner_user_id, connection.id)
+                .await?
+                .ok_or_else(|| {
+                    ConnectionError::Upstream(
+                        "connection requires a credential that is not stored".into(),
+                    )
+                })?;
+        let secret = self.encryption.decrypt_secret(&ciphertext).map_err(|_| {
+            ConnectionError::Upstream("stored credential could not be decrypted".into())
         })?;
-        let secret = self
-            .encryption
-            .decrypt_secret(&ciphertext)
-            .map_err(|_| ConnectionError::Upstream("stored credential could not be decrypted".into()))?;
         Ok(Some(secret))
     }
 
@@ -501,7 +532,11 @@ impl ConnectionsService {
     // Internals
     // -----------------------------------------------------------------------
 
-    async fn store_credential(&self, connection: &Connection, secret: &str) -> Result<(), ConnectionError> {
+    async fn store_credential(
+        &self,
+        connection: &Connection,
+        secret: &str,
+    ) -> Result<(), ConnectionError> {
         let envelope = self
             .encryption
             .encrypt_secret(secret)
@@ -513,7 +548,9 @@ impl ConnectionsService {
 
     async fn decorate(&self, c: &Connection) -> Result<Value, ConnectionError> {
         let has_credential = if c.auth_type == "bearer" {
-            repo::credential_for_owner(&self.pool, c.owner_user_id, c.id).await?.is_some()
+            repo::credential_for_owner(&self.pool, c.owner_user_id, c.id)
+                .await?
+                .is_some()
         } else {
             false
         };
@@ -523,7 +560,11 @@ impl ConnectionsService {
     }
 
     /// One-shot probe (connect, gather server info, disconnect); never cached.
-    async fn probe_upstream(&self, url: &str, bearer: Option<String>) -> Result<TestResult, ConnectionError> {
+    async fn probe_upstream(
+        &self,
+        url: &str,
+        bearer: Option<String>,
+    ) -> Result<TestResult, ConnectionError> {
         let started = Instant::now();
 
         let outcome = self.connect_timed(url, bearer.clone()).await;
@@ -531,8 +572,9 @@ impl ConnectionsService {
         match outcome {
             Ok(service) => {
                 let latency_ms = started.elapsed().as_millis() as i64;
-                let (server_name, server_version, protocol) = UpstreamManager::server_info(&service)
-                    .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
+                let (server_name, server_version, protocol) =
+                    UpstreamManager::server_info(&service)
+                        .unwrap_or_else(|| ("unknown".into(), "unknown".into(), "unknown".into()));
                 service.cancellation_token().cancel();
                 Ok(TestResult {
                     ok: true,
@@ -559,7 +601,11 @@ impl ConnectionsService {
         }
     }
 
-    async fn connect_timed(&self, url: &str, bearer: Option<String>) -> Result<UpstreamService, ConnectionError> {
+    async fn connect_timed(
+        &self,
+        url: &str,
+        bearer: Option<String>,
+    ) -> Result<UpstreamService, ConnectionError> {
         let future = self.upstream.probe(url, bearer);
         match tokio::time::timeout(std::time::Duration::from_secs(20), future).await {
             Ok(result) => result.map_err(UpstreamError::into_connection_error),
@@ -609,7 +655,7 @@ impl ConnectionView {
         }
     }
 
-    fn to_json(self) -> Result<Value, serde_json::Error> {
+    fn to_json(&self) -> Result<Value, serde_json::Error> {
         serde_json::to_value(self)
     }
 }
@@ -617,7 +663,9 @@ impl ConnectionView {
 fn random_suffix() -> String {
     use rand::TryRngCore;
     let mut bytes = [0u8; 3];
-    rand::rngs::OsRng.try_fill_bytes(&mut bytes).expect("OS CSPRNG unavailable");
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS CSPRNG unavailable");
     hex::encode(bytes)
 }
 
@@ -636,7 +684,10 @@ fn map_probe_error(err: ConnectionError) -> super::domain::TestError {
         ConnectionError::Upstream(msg) => {
             let text = msg.to_lowercase();
             if text.contains("unauthorized") || text.contains("401") || text.contains("forbidden") {
-                ("auth_failed", "authentication failed at the upstream server".into())
+                (
+                    "auth_failed",
+                    "authentication failed at the upstream server".into(),
+                )
             } else if text.contains("timed out") || text.contains("timeout") {
                 ("timeout", "upstream did not respond in time".into())
             } else if text.contains("protocol") || text.contains("mcp") {
@@ -647,25 +698,43 @@ fn map_probe_error(err: ConnectionError) -> super::domain::TestError {
         }
         other => ("protocol_error", format!("connection failed: {other}")),
     };
-    super::domain::TestError { code: code.into(), message }
+    super::domain::TestError {
+        code: code.into(),
+        message,
+    }
 }
+
+type ValidatedConnectionInput = (
+    String,
+    Option<String>,
+    url::Url,
+    &'static str,
+    Option<String>,
+);
 
 fn validate_input(
     policy: &crate::platform::ssrf::SsrfPolicy,
     input: &ConnectionInput,
-) -> Result<(String, Option<String>, url::Url, &'static str, Option<String>), ConnectionError> {
+) -> Result<ValidatedConnectionInput, ConnectionError> {
     let display_name = input.display_name.trim();
     if display_name.is_empty() || display_name.len() > 100 {
-        return Err(ConnectionError::Validation("display_name must be 1-100 characters".into()));
+        return Err(ConnectionError::Validation(
+            "display_name must be 1-100 characters".into(),
+        ));
     }
-    if let Some(d) = &input.description {
-        if d.len() > 500 {
-            return Err(ConnectionError::Validation("description must be at most 500 characters".into()));
-        }
+    if let Some(d) = &input.description
+        && d.len() > 500
+    {
+        return Err(ConnectionError::Validation(
+            "description must be at most 500 characters".into(),
+        ));
     }
-    let url = policy.validate_url(input.server_url.trim()).map_err(ConnectionError::Ssrf)?;
+    let url = policy
+        .validate_url(input.server_url.trim())
+        .map_err(ConnectionError::Ssrf)?;
 
-    let auth_type = super::domain::AuthType::parse(&input.auth_type).map_err(ConnectionError::Validation)?;
+    let auth_type =
+        super::domain::AuthType::parse(&input.auth_type).map_err(ConnectionError::Validation)?;
     let secret = match auth_type {
         super::domain::AuthType::Bearer => {
             let s = input

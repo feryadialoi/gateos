@@ -17,6 +17,12 @@ pub struct GatewayCore {
     pub rate_limiter: crate::platform::ratelimit::RateLimiter,
 }
 
+impl Default for GatewayCore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl GatewayCore {
     pub fn new() -> Self {
         Self {

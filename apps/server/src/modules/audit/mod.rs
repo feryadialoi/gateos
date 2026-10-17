@@ -17,6 +17,16 @@ pub struct AuditEvent {
     pub created_at: OffsetDateTime,
 }
 
+/// One audit row as returned from SQL.
+type AuditRow = (
+    Uuid,
+    String,
+    Option<String>,
+    Option<Uuid>,
+    Value,
+    OffsetDateTime,
+);
+
 /// Records an audit event. Fire-and-forget semantics: failures are logged, never
 /// propagated to the business flow (observability must not break the transaction).
 pub async fn record(
@@ -66,7 +76,7 @@ pub async fn list_for_user(
 ) -> Result<(Vec<AuditEventView>, Option<String>), sqlx::Error> {
     let fetch = limit.clamp(1, 100) + 1;
 
-    let rows: Vec<(Uuid, String, Option<String>, Option<Uuid>, Value, OffsetDateTime)> = match cursor {
+    let rows: Vec<AuditRow> = match cursor {
         Some(after_or_equal) => {
             sqlx::query_as(
                 "SELECT id, action, resource_type, resource_id, detail, created_at \
@@ -75,7 +85,7 @@ pub async fn list_for_user(
             )
             .bind(user_id)
             .bind(after_or_equal)
-            .bind(fetch as i64)
+            .bind(fetch)
             .fetch_all(pool)
             .await?
         }
@@ -85,7 +95,7 @@ pub async fn list_for_user(
                  FROM audit_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
             )
             .bind(user_id)
-            .bind(fetch as i64)
+            .bind(fetch)
             .fetch_all(pool)
             .await?
         }
@@ -118,14 +128,7 @@ fn format_rfc3339(t: OffsetDateTime) -> String {
 }
 
 fn event_view(
-    (id, action, resource_type, resource_id, detail, created_at): (
-        Uuid,
-        String,
-        Option<String>,
-        Option<Uuid>,
-        Value,
-        OffsetDateTime,
-    ),
+    (id, action, resource_type, resource_id, detail, created_at): AuditRow,
 ) -> AuditEventView {
     AuditEventView {
         id,

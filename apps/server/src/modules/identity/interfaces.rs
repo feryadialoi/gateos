@@ -3,7 +3,7 @@
 
 use axum::extract::{FromRequestParts, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::{http::request::Parts, Json};
+use axum::{Json, http::request::Parts};
 use axum_extra::extract::cookie::{Cookie, SameSite};
 use serde::Deserialize;
 
@@ -25,7 +25,10 @@ pub struct AuthUser {
 impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         let cookie = parts
             .headers
             .get(axum::http::header::COOKIE)
@@ -39,7 +42,10 @@ impl FromRequestParts<AppState> for AuthUser {
 
         let user = state.identity.current_user(&token).await?;
         match user {
-            Some(user) => Ok(AuthUser { user_id: user.id, email: user.email }),
+            Some(user) => Ok(AuthUser {
+                user_id: user.id,
+                email: user.email,
+            }),
             None => Err(ApiError::unauthorized()),
         }
     }
@@ -70,7 +76,10 @@ pub async fn start_google_login(
     Query(q): Query<StartLoginQuery>,
 ) -> Result<Response, ApiError> {
     let svc = &state.identity;
-    let PendingLogin { flow_cookie, authorization_url } = svc.start_login(q.next.as_deref()).await?;
+    let PendingLogin {
+        flow_cookie,
+        authorization_url,
+    } = svc.start_login(q.next.as_deref()).await?;
 
     let mut flow_cookie_builder = Cookie::build((FLOW_COOKIE, flow_cookie))
         .path("/auth")
@@ -120,7 +129,10 @@ pub async fn google_callback(
         )
         .await
     {
-        Ok(LoginOutcome { session_token, redirect_to }) => {
+        Ok(LoginOutcome {
+            session_token,
+            redirect_to,
+        }) => {
             let mut response = Redirect::to(redirect_to.as_str()).into_response();
             let mut cookie = Cookie::build((SESSION_COOKIE, session_token))
                 .path("/")
@@ -135,7 +147,10 @@ pub async fn google_callback(
             }
             append_cookie(&mut response, cookie.build());
             // Clear the flow cookie (expired purpose).
-            let clear = Cookie::build((FLOW_COOKIE, "")).path("/auth").http_only(true).max_age(time::Duration::new(0, 0));
+            let clear = Cookie::build((FLOW_COOKIE, ""))
+                .path("/auth")
+                .http_only(true)
+                .max_age(time::Duration::new(0, 0));
             append_cookie(&mut response, clear.build());
             response
         }
@@ -161,8 +176,10 @@ pub async fn logout(
     state.identity.logout(&token, user.user_id).await?;
 
     let mut response = (axum::http::StatusCode::NO_CONTENT, ()).into_response();
-    let clear =
-        Cookie::build((SESSION_COOKIE, "")).path("/").http_only(true).max_age(time::Duration::new(0, 0));
+    let clear = Cookie::build((SESSION_COOKIE, ""))
+        .path("/")
+        .http_only(true)
+        .max_age(time::Duration::new(0, 0));
     append_cookie(&mut response, clear.build());
     Ok(response)
 }
@@ -195,13 +212,17 @@ pub fn routes() -> axum::Router<AppState> {
         .route("/auth/google/callback", axum::routing::get(google_callback))
         .route("/auth/logout", axum::routing::post(logout))
         .route("/api/v1/me", axum::routing::get(me))
-        .route("/api/v1/me/sessions", axum::routing::delete(revoke_all_sessions))
+        .route(
+            "/api/v1/me/sessions",
+            axum::routing::delete(revoke_all_sessions),
+        )
 }
 
 fn append_cookie(response: &mut Response, cookie: Cookie<'static>) {
-    response
-        .headers_mut()
-        .append(axum::http::header::SET_COOKIE, cookie.to_string().parse().expect("valid cookie header"));
+    response.headers_mut().append(
+        axum::http::header::SET_COOKIE,
+        cookie.to_string().parse().expect("valid cookie header"),
+    );
 }
 
 fn find_flow_cookie(header_value: &str) -> Option<String> {

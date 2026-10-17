@@ -35,7 +35,12 @@ impl IdentityService {
         session_ttl: std::time::Duration,
         browser_base_url: url::Url,
     ) -> Self {
-        Self { pool, oidc, session_ttl, browser_base_url }
+        Self {
+            pool,
+            oidc,
+            session_ttl,
+            browser_base_url,
+        }
     }
 
     /// Starts the Google sign-in flow. Only the server stores the PKCE verifier,
@@ -102,7 +107,9 @@ impl IdentityService {
         }
 
         let oidc = self.oidc.get().await?;
-        let completed = oidc.complete(&code, &stored.pkce_verifier, &stored.nonce).await?;
+        let completed = oidc
+            .complete(&code, &stored.pkce_verifier, &stored.nonce)
+            .await?;
         let identity = &completed.identity;
 
         if !identity.email_verified {
@@ -122,7 +129,14 @@ impl IdentityService {
         // Session: opaque 256-bit token; only the hash is stored (ADR-0002).
         let session_token = crate::platform::crypto::generate_token("");
         let token_hash = crate::platform::crypto::hash_token(&session_token);
-        repo::create_session(&self.pool, user.id, &token_hash, user_agent, self.session_ttl).await?;
+        repo::create_session(
+            &self.pool,
+            user.id,
+            &token_hash,
+            user_agent,
+            self.session_ttl,
+        )
+        .await?;
 
         crate::modules::audit::record(
             &self.pool,
@@ -136,14 +150,21 @@ impl IdentityService {
 
         // Honor the validated internal `next` target captured at flow start.
         let redirect_to = match stored.redirect_to.as_deref() {
-            Some(next) => self
+            Some(next) => self.browser_base_url.join(next).unwrap_or_else(|_| {
+                self.browser_base_url
+                    .join("/dashboard")
+                    .expect("static path")
+            }),
+            None => self
                 .browser_base_url
-                .join(next)
-                .unwrap_or_else(|_| self.browser_base_url.join("/dashboard").expect("static path")),
-            None => self.browser_base_url.join("/dashboard").expect("static path"),
+                .join("/dashboard")
+                .expect("static path"),
         };
 
-        Ok(LoginOutcome { session_token, redirect_to })
+        Ok(LoginOutcome {
+            session_token,
+            redirect_to,
+        })
     }
 
     /// Resolves the current user from a raw session token (None when invalid/expired).

@@ -1,8 +1,8 @@
 //! Gateway credential HTTP interface: create/list/revoke MCP client tokens.
 
+use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::Json;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -21,7 +21,10 @@ pub async fn list_credentials(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<serde_json::Value>, ApiError> {
-    let items = state.gateway_credentials.list_for_owner(user.user_id).await?;
+    let items = state
+        .gateway_credentials
+        .list_for_owner(user.user_id)
+        .await?;
     Ok(Json(serde_json::json!({ "items": items })))
 }
 
@@ -55,7 +58,8 @@ pub async fn create_credential(
     )
     .await;
 
-    let mut body = serde_json::to_value(&credential).map_err(|e| ApiError::internal(e.to_string()))?;
+    let mut body =
+        serde_json::to_value(&credential).map_err(|e| ApiError::internal(e.to_string()))?;
     if let serde_json::Value::Object(map) = &mut body {
         map.insert("token".to_string(), serde_json::Value::String(token));
     }

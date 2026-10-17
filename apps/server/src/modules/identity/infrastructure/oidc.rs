@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use openidconnect::core::{
-    CoreAuthenticationFlow, CoreClient, CoreIdTokenClaims, CoreIdTokenVerifier, CoreProviderMetadata,
+    CoreAuthenticationFlow, CoreClient, CoreIdTokenClaims, CoreIdTokenVerifier,
+    CoreProviderMetadata,
 };
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, IssuerUrl, Nonce, PkceCodeChallenge,
@@ -44,24 +45,21 @@ pub struct LazyOidc {
 
 impl LazyOidc {
     pub fn new(settings: OidcSettings) -> Self {
-        Self { settings, cell: OnceCell::new() }
+        Self {
+            settings,
+            cell: OnceCell::new(),
+        }
     }
 
     pub async fn get(&self) -> Result<Arc<OidcProvider>, IdentityError> {
         self.cell
             .get_or_try_init(|| async {
-                let client_id = self
-                    .settings
-                    .client_id
-                    .clone()
-                    .ok_or_else(|| IdentityError::AuthFailed("google client not configured".into()))?;
-                let client_secret = self
-                    .settings
-                    .client_secret
-                    .clone()
-                    .ok_or_else(|| {
-                        IdentityError::AuthFailed("google client secret not configured".into())
-                    })?;
+                let client_id = self.settings.client_id.clone().ok_or_else(|| {
+                    IdentityError::AuthFailed("google client not configured".into())
+                })?;
+                let client_secret = self.settings.client_secret.clone().ok_or_else(|| {
+                    IdentityError::AuthFailed("google client secret not configured".into())
+                })?;
                 OidcProvider::discover(
                     &self.settings.issuer,
                     &client_id,
@@ -114,10 +112,6 @@ impl OidcProvider {
             ],
         })
     }
-
-    /// Builds a ready-to-use client for a single flow operation.
-    /// (Removed: build inline in start/complete so the client's typestate
-    /// parameters stay inferred from the provider metadata.)
 
     /// Creates a new login flow: returns the pieces that must be persisted
     /// server-side plus the URL to redirect the browser to.

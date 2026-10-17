@@ -9,7 +9,6 @@ use super::domain::Connection;
 
 /// Repositories are owner-scoped by construction (ADR-0004): every function
 /// takes the owner user id and every query filters or inserts it.
-
 pub async fn insert(
     pool: &PgPool,
     owner_user_id: Uuid,
@@ -37,22 +36,33 @@ pub async fn insert(
     .await
 }
 
+/// Loads a connection entity for an owner (used by the gateway + tests).
+pub async fn entity_for_owner(
+    pool: &PgPool,
+    owner_user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<Connection>, sqlx::Error> {
+    find_owned(pool, owner_user_id, id).await
+}
+
 /// Whether a slug is already taken by another connection of the owner.
 pub async fn find_slug_conflict(
     pool: &PgPool,
     owner_user_id: Uuid,
     slug: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT id FROM mcp_connections WHERE owner_user_id = $1 AND slug = $2",
-    )
-    .bind(owner_user_id)
-    .bind(slug)
-    .fetch_optional(pool)
-    .await
+    sqlx::query_scalar("SELECT id FROM mcp_connections WHERE owner_user_id = $1 AND slug = $2")
+        .bind(owner_user_id)
+        .bind(slug)
+        .fetch_optional(pool)
+        .await
 }
 
-pub async fn list_for_owner(pool: &PgPool, owner_user_id: Uuid) -> Result<Vec<Connection>, sqlx::Error> {    sqlx::query_as::<_, Connection>(
+pub async fn list_for_owner(
+    pool: &PgPool,
+    owner_user_id: Uuid,
+) -> Result<Vec<Connection>, sqlx::Error> {
+    sqlx::query_as::<_, Connection>(
         "SELECT id, owner_user_id, slug, display_name, description, server_url, \
                 transport_type, auth_type, status, enabled, last_connected_at, \
                 last_test_at, last_test_ok, created_at, updated_at \
@@ -65,7 +75,11 @@ pub async fn list_for_owner(pool: &PgPool, owner_user_id: Uuid) -> Result<Vec<Co
 
 /// Ownership-enforced fetch: a foreign connection id is indistinguishable from
 /// a missing one (returns None on both).
-pub async fn find_owned(pool: &PgPool, owner_user_id: Uuid, id: Uuid) -> Result<Option<Connection>, sqlx::Error> {
+pub async fn find_owned(
+    pool: &PgPool,
+    owner_user_id: Uuid,
+    id: Uuid,
+) -> Result<Option<Connection>, sqlx::Error> {
     sqlx::query_as::<_, Connection>(
         "SELECT id, owner_user_id, slug, display_name, description, server_url, \
                 transport_type, auth_type, status, enabled, last_connected_at, \
@@ -85,7 +99,12 @@ pub struct UpdateSet<'a> {
     pub auth_type: &'a str,
 }
 
-pub async fn update(pool: &PgPool, owner_user_id: Uuid, id: Uuid, set: UpdateSet<'_>) -> Result<Option<Connection>, sqlx::Error> {
+pub async fn update(
+    pool: &PgPool,
+    owner_user_id: Uuid,
+    id: Uuid,
+    set: UpdateSet<'_>,
+) -> Result<Option<Connection>, sqlx::Error> {
     sqlx::query_as::<_, Connection>(
         "UPDATE mcp_connections SET display_name = $3, description = $4, server_url = $5, \
          auth_type = $6, updated_at = now() \

@@ -19,7 +19,11 @@ struct Bucket {
 
 impl RateLimiter {
     pub fn per_minute(limit: u32) -> Self {
-        Self { buckets: DashMap::new(), limit, window: Duration::from_secs(60) }
+        Self {
+            buckets: DashMap::new(),
+            limit,
+            window: Duration::from_secs(60),
+        }
     }
 
     /// Records one hit; false when the caller must back off.

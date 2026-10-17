@@ -42,9 +42,9 @@ pub async fn upsert_google_user(
         .fetch_one(&mut *tx)
         .await?
     } else {
-        let display_name = name.map(str::to_string).unwrap_or_else(|| {
-            email.split('@').next().unwrap_or(email).to_string()
-        });
+        let display_name = name
+            .map(str::to_string)
+            .unwrap_or_else(|| email.split('@').next().unwrap_or(email).to_string());
 
         // Email is display data, not identity (ADR-0002); a unique violation here
         // means the same email is claimed by another Google account — rejected.

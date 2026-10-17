@@ -1,7 +1,7 @@
 //! Audit HTTP interface: owner-scoped activity feed.
 
-use axum::extract::{Query, State};
 use axum::Json;
+use axum::extract::{Query, State};
 use serde::Deserialize;
 
 use crate::app_state::AppState;
@@ -32,7 +32,10 @@ pub async fn list_activity(
         crate::modules::audit::list_for_user(&state.pool, user.user_id, limit, cursor.transpose()?)
             .await?;
 
-    Ok(Json(crate::modules::audit::ActivityPage { items, next_cursor }))
+    Ok(Json(crate::modules::audit::ActivityPage {
+        items,
+        next_cursor,
+    }))
 }
 
 pub fn routes() -> axum::Router<AppState> {

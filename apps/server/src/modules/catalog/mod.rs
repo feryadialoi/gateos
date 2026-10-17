@@ -42,8 +42,9 @@ pub async fn store_snapshot(
     .bind(tools)
     .execute(&mut *tx)
     .await?;
-    let captured_at: OffsetDateTime =
-        sqlx::query_scalar("SELECT now()::timestamptz").fetch_one(&mut *tx).await?;
+    let captured_at: OffsetDateTime = sqlx::query_scalar("SELECT now()::timestamptz")
+        .fetch_one(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(captured_at)
 }
@@ -99,10 +100,7 @@ pub async fn aggregated_tools_for_owner(
     let mut out = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (connection_id, slug, display_name, tools) in rows {
-        let tools_iter = tools
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
+        let tools_iter = tools.as_array().cloned().unwrap_or_default();
         for tool in tools_iter {
             let name = tool
                 .get("name")

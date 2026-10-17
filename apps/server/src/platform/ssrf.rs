@@ -61,13 +61,9 @@ impl SsrfPolicy {
             let default_ok = match url.scheme() {
                 "https" if port == 443 => true,
                 "http" if port == 80 => true,
-                // Development allowance still restricts to sane web ports.
-                "http"
-                    if self.allow_private_networks
-                        && (port == 8080 || port == 3000 || port == 9090) =>
-                {
-                    true
-                }
+                // Dev mode allows local stub servers on arbitrary ports; the
+                // allow_private_networks switch itself is the dev gate.
+                _ if self.allow_private_networks => true,
                 _ => false,
             };
             if !default_ok {
@@ -290,8 +286,8 @@ mod tests {
         assert!(dev.validate_url("http://localhost:9090/mcp").is_ok());
         assert!(dev.validate_url("http://127.0.0.1:9090/mcp").is_ok());
         assert!(
-            dev.validate_url("http://localhost:1234/mcp").is_err(),
-            "dev ports still restricted"
+            dev.validate_url("http://localhost:1234/mcp").is_ok(),
+            "dev mode allows local stub servers on arbitrary ports"
         );
         assert!(dev.validate_url("https://[fe80::1]/mcp").is_ok());
     }

@@ -1,16 +1,10 @@
 //! Stein-Gate binary: config, telemetry, database bootstrap, HTTP server.
 
-mod app_state;
-mod bootstrap;
-mod config;
-mod modules;
-mod platform;
-
 use std::sync::Arc;
 
-use app_state::AppState;
-use config::Config;
-use platform::db;
+use stein_gate_server::app_state::AppState;
+use stein_gate_server::modules::identity::infrastructure::oidc::{LazyOidc, OidcSettings};
+use stein_gate_server::{bootstrap, config::Config, platform};
 
 #[tokio::main]
 async fn main() {
@@ -28,7 +22,7 @@ async fn main() {
         "starting stein-gate"
     );
 
-    let pool = match db::create_pool(&cfg.database_url).await {
+    let pool = match platform::db::create_pool(&cfg.database_url).await {
         Ok(pool) => pool,
         Err(e) => {
             tracing::error!(error = %e, "failed to connect to PostgreSQL");
@@ -36,7 +30,7 @@ async fn main() {
         }
     };
 
-    if let Err(e) = db::run_migrations(&pool).await {
+    if let Err(e) = platform::db::run_migrations(&pool).await {
         tracing::error!(error = %e, "migrations failed");
         std::process::exit(1);
     }
@@ -50,46 +44,55 @@ async fn main() {
         .expect("browser base url + static path")
         .to_string();
 
-    let lazy_oidc = Arc::new(
-        modules::identity::infrastructure::oidc::LazyOidc::new(
-            modules::identity::infrastructure::oidc::OidcSettings {
-                issuer: cfg.google.issuer.clone(),
-                client_id: cfg.google.client_id.clone(),
-                client_secret: cfg.google.client_secret.clone(),
-                redirect_url,
-            },
+    let lazy_oidc = Arc::new(LazyOidc::new(OidcSettings {
+        issuer: cfg.google.issuer.clone(),
+        client_id: cfg.google.client_id.clone(),
+        client_secret: cfg.google.client_secret.clone(),
+        redirect_url,
+    }));
+    let identity = Arc::new(
+        stein_gate_server::modules::identity::application::IdentityService::new(
+            pool.clone(),
+            lazy_oidc,
+            cfg.session_ttl,
+            cfg.browser_base_url.clone(),
         ),
     );
-    let identity = Arc::new(modules::identity::application::IdentityService::new(
-        pool.clone(),
-        lazy_oidc,
-        cfg.session_ttl,
-        cfg.browser_base_url.clone(),
-    ));
 
     // Credential encryption requires the external master key (AES-256-GCM).
     let encryption = Arc::new(
-        crate::modules::credentials::CredentialEncryption::from_config(&cfg.encryption)
+        stein_gate_server::modules::credentials::CredentialEncryption::from_config(&cfg.encryption)
             .unwrap_or_else(|e| {
-                tracing::warn!(error = %e, "credential encryption unavailable (connections with secrets cannot be used)");
-                // A disabled vault must not silently accept writes; ConnectionsService
-                // surfaces the failure on first credential use.
-                crate::modules::credentials::CredentialEncryption::disabled()
+                tracing::warn!(
+                    error = %e,
+                    "credential encryption unavailable (connections with secrets cannot be used)"
+                );
+                // A placeholder that fails loudly on first credential use; never
+                // silently accepts writes with a stray key.
+                stein_gate_server::modules::credentials::CredentialEncryption::disabled()
             }),
     );
 
-    let ssrf_policy = crate::platform::ssrf::SsrfPolicy {
+    let ssrf_policy = stein_gate_server::platform::ssrf::SsrfPolicy {
         allow_private_networks: cfg.allow_private_networks,
     };
-    let upstream = Arc::new(crate::modules::connections::infrastructure::mcp_client::UpstreamManager::new(ssrf_policy));
+    let upstream = Arc::new(
+        stein_gate_server::modules::connections::infrastructure::mcp_client::UpstreamManager::new(
+            ssrf_policy,
+        ),
+    );
 
-    let gateway_credentials = Arc::new(crate::modules::credentials::GatewayCredentialService::new(pool.clone()));
-    let connections = Arc::new(crate::modules::connections::application::ConnectionsService::new(
-        pool.clone(),
-        upstream,
-        ssrf_policy,
-        encryption,
-    ));
+    let gateway_credentials = Arc::new(
+        stein_gate_server::modules::credentials::GatewayCredentialService::new(pool.clone()),
+    );
+    let connections = Arc::new(
+        stein_gate_server::modules::connections::application::ConnectionsService::new(
+            pool.clone(),
+            upstream,
+            ssrf_policy,
+            encryption,
+        ),
+    );
 
     let state = AppState {
         config: Arc::new(cfg),
@@ -98,7 +101,7 @@ async fn main() {
         identity,
         gateway_credentials,
         connections,
-        core: std::sync::Arc::new(crate::modules::gateway::GatewayCore::new()),
+        core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
     };
 
     let app = bootstrap::build_router(state.clone());
