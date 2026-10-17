@@ -24,6 +24,7 @@ pub struct ConnectionsService {
     upstream: Arc<UpstreamManager>,
     policy: crate::platform::ssrf::SsrfPolicy,
     encryption: Arc<CredentialEncryption>,
+    browser_base_url: url::Url,
 }
 
 impl ConnectionsService {
@@ -37,12 +38,14 @@ impl ConnectionsService {
         upstream: Arc<UpstreamManager>,
         policy: crate::platform::ssrf::SsrfPolicy,
         encryption: Arc<CredentialEncryption>,
+        browser_base_url: url::Url,
     ) -> Self {
         Self {
             pool,
             upstream,
             policy,
             encryption,
+            browser_base_url,
         }
     }
 
@@ -244,8 +247,13 @@ impl ConnectionsService {
             .await?
             .ok_or(ConnectionError::NotFound)?;
 
-        let bearer = self.load_bearer(&connection).await?;
-        let result = self.probe_upstream(&connection.server_url, bearer).await?;
+        // Credential loading (bearer secret / oauth refresh) is part of the
+        // test: failures surface as a graceful auth_failed TestResult, not a
+        // transport error, so the UI can render actionable guidance.
+        let result = match self.upstream_bearer(&connection).await {
+            Ok(bearer) => self.probe_upstream(&connection.server_url, bearer).await?,
+            Err(e) => crate_test_failure(e),
+        };
 
         repo::record_test_result(
             &self.pool,
@@ -275,7 +283,7 @@ impl ConnectionsService {
             .await?
             .ok_or(ConnectionError::NotFound)?;
 
-        let bearer = self.load_bearer(&connection).await?;
+        let bearer = self.upstream_bearer(&connection).await?;
         // A fresh session captures current server metadata.
         self.upstream.invalidate(id);
         let service = self
@@ -393,6 +401,317 @@ impl ConnectionsService {
         Ok(None)
     }
 
+    /// Sets up an OAuth authorization-code flow for an owner-owned connection:
+    /// discovers the provider's metadata, dynamically registers, persists the
+    /// single-use flow, returns the browser-facing authorization URL.
+    pub async fn start_authorization(
+        &self,
+        owner_user_id: Uuid,
+        id: Uuid,
+    ) -> Result<Value, ConnectionError> {
+        let connection = repo::find_owned(&self.pool, owner_user_id, id)
+            .await?
+            .ok_or(ConnectionError::NotFound)?;
+        if connection.auth_type != "oauth" {
+            return Err(ConnectionError::Validation(
+                "authorization flow applies only to auth_type=oauth connections".into(),
+            ));
+        }
+
+        let discovered = super::infrastructure::oauth::discover_protected_resource(
+            &self.policy,
+            &connection.server_url,
+        )
+        .await
+        .map_err(|e| match e {
+            super::infrastructure::oauth::OAuthProviderError::Ssrf(e) => ConnectionError::Ssrf(e),
+            other => ConnectionError::Upstream(format!("provider discovery failed: {other}")),
+        })?;
+
+        let redirect_uri = self.browser_redirect_uri()?;
+
+        let server = &discovered.server;
+        let registration_endpoint = server.registration_endpoint.as_deref().ok_or_else(|| {
+            ConnectionError::Validation(
+                "the provider does not support dynamic client registration; ask an administrator \
+                 to register Stein-Gate manually (not supported in this build)"
+                    .into(),
+            )
+        })?;
+
+        let scope = if discovered.scopes.is_empty() {
+            server
+                .scopes_supported
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "mcp".into())
+        } else {
+            discovered.scopes.join(" ")
+        };
+
+        let registration = super::infrastructure::oauth::register_client(
+            &self.policy,
+            registration_endpoint,
+            redirect_uri.as_str(),
+            "Stein-Gate",
+            Some(&scope),
+        )
+        .await
+        .map_err(|e| match e {
+            super::infrastructure::oauth::OAuthProviderError::Ssrf(e) => ConnectionError::Ssrf(e),
+            other => ConnectionError::Upstream(format!("{other}")),
+        })?;
+
+        let client_secret_envelope = match &registration.client_secret {
+            Some(secret) => Some(
+                self.encryption
+                    .encrypt_secret(secret)
+                    .map_err(|e| ConnectionError::Upstream(format!("encryption failure: {e}")))?,
+            ),
+            None => None,
+        };
+
+        let state = crate::platform::crypto::generate_token("");
+        let (verifier, challenge) = super::domain::generate_pkce();
+        let authorization_url = super::infrastructure::oauth::authorization_url(
+            server,
+            &registration.client_id,
+            redirect_uri.as_str(),
+            &scope,
+            &challenge,
+            &state,
+        )
+        .map_err(|e| ConnectionError::Upstream(e.to_string()))?;
+
+        repo::save_provider_flow(
+            &self.pool,
+            owner_user_id,
+            id,
+            &super::domain::hash_flow_state(&state),
+            &verifier,
+            &registration.client_id,
+            client_secret_envelope.as_deref(),
+            redirect_uri.as_str(),
+            &server.authorization_endpoint,
+            &server.token_endpoint,
+            Some(&scope),
+            std::time::Duration::from_secs(600),
+        )
+        .await?;
+
+        Ok(serde_json::json!({
+            "authorization_url": authorization_url.to_string(),
+            "provider": server.issuer,
+            "scope": scope,
+        }))
+    }
+
+    /// Consumes a provider OAuth callback (code+state): exchanges the code,
+    /// stores the tokens in the encrypted vault, audits the result. Returns
+    /// the connection id for the post-callback redirect.
+    pub async fn complete_provider_flow(
+        &self,
+        code: Option<&str>,
+        state: Option<&str>,
+    ) -> Result<Uuid, ConnectionError> {
+        let flow = match state.map(super::domain::hash_flow_state) {
+            Some(state_hash) => repo::take_provider_flow(&self.pool, &state_hash)
+                .await?
+                .ok_or(ConnectionError::Validation(
+                    "unknown, expired, or reused authorization flow".into(),
+                ))?,
+            None => {
+                return Err(ConnectionError::Validation(
+                    "missing state parameter".into(),
+                ));
+            }
+        };
+
+        let code = code.ok_or(ConnectionError::Validation("missing code parameter".into()))?;
+        let client_secret = match &flow.client_secret_envelope {
+            Some(envelope) => Some(self.encryption.decrypt_secret(envelope).map_err(|_| {
+                ConnectionError::Upstream("stored client secret could not be decrypted".into())
+            })?),
+            None => None,
+        };
+
+        let credentials = super::infrastructure::oauth::exchange_code_at(
+            &self.policy,
+            &flow.token_endpoint,
+            &flow.client_id,
+            client_secret.as_deref(),
+            &flow.redirect_uri,
+            code,
+            &flow.code_verifier,
+        )
+        .await
+        .map_err(|e| ConnectionError::Upstream(format!("token exchange failed: {e}")))?;
+
+        let document = super::domain::OAuthTokenDocument {
+            access_token: credentials.access_token,
+            refresh_token: credentials.refresh_token,
+            expires_at: credentials.expires_at.map(rfc3339_at),
+            client_id: credentials.client_id,
+            client_secret: credentials.client_secret,
+            scope: credentials.scope,
+            token_endpoint: Some(flow.token_endpoint.clone()),
+        };
+        self.store_oauth_document(flow.connection_id, &document)
+            .await?;
+
+        crate::modules::audit::record(
+            &self.pool,
+            Some(flow.user_id),
+            "connection.authorized",
+            Some("connection"),
+            Some(flow.connection_id),
+            serde_json::json!({}),
+        )
+        .await;
+
+        Ok(flow.connection_id)
+    }
+
+    /// Reads the encrypted vault document for a connection (Oauth vault entry).
+    async fn load_oauth_document(
+        &self,
+        connection: &Connection,
+    ) -> Result<super::domain::OAuthTokenDocument, ConnectionError> {
+        let (ciphertext, _) =
+            repo::credential_for_owner(&self.pool, connection.owner_user_id, connection.id)
+                .await?
+                .ok_or_else(|| {
+                    ConnectionError::Upstream(
+                        "connection requires provider authorization — authorize it first".into(),
+                    )
+                })?;
+        let plaintext = self.encryption.decrypt_secret(&ciphertext).map_err(|_| {
+            ConnectionError::Upstream("stored provider tokens could not be decrypted".into())
+        })?;
+        serde_json::from_str(&plaintext).map_err(|_| {
+            ConnectionError::Upstream("stored provider token document is malformed".into())
+        })
+    }
+
+    async fn store_oauth_document(
+        &self,
+        connection_id: Uuid,
+        document: &super::domain::OAuthTokenDocument,
+    ) -> Result<(), ConnectionError> {
+        let plaintext = serde_json::to_string(document)
+            .map_err(|e| ConnectionError::Upstream(format!("token serialization failed: {e}")))?;
+        let envelope = self
+            .encryption
+            .encrypt_secret(&plaintext)
+            .map_err(|e| ConnectionError::Upstream(format!("encryption failure: {e}")))?;
+        let key_id = self.encryption.active_key_id().to_string();
+        repo::upsert_credential(&self.pool, connection_id, &envelope, &key_id).await?;
+        Ok(())
+    }
+
+    /// Authorization bearer for an upstream call by auth type:
+    /// none → absent, bearer → static secret, oauth → access token with
+    /// automatic refresh rotation (≥120s safety margin).
+    pub async fn upstream_bearer(
+        &self,
+        connection: &Connection,
+    ) -> Result<Option<String>, ConnectionError> {
+        match connection.auth_type.as_str() {
+            "none" => Ok(None),
+            "bearer" => self.load_bearer(connection).await,
+            "oauth" => {
+                let document = self.load_oauth_document(connection).await?;
+
+                let expired_or_near = document
+                    .expires_at
+                    .as_deref()
+                    .and_then(|raw| {
+                        time::OffsetDateTime::parse(
+                            raw,
+                            &time::format_description::well_known::Rfc3339,
+                        )
+                        .ok()
+                    })
+                    .map(|expires| {
+                        let now = time::OffsetDateTime::now_utc();
+                        expires - now < time::Duration::seconds(120)
+                    })
+                    .unwrap_or(false);
+
+                let refresh_token = match &document.refresh_token {
+                    Some(token) => token.clone(),
+                    None if !expired_or_near => return Ok(Some(document.access_token)),
+                    None => {
+                        return Err(ConnectionError::Upstream(
+                            "provider token expired and no refresh token is stored — re-authorize the connection"
+                                .into(),
+                        ))
+                    }
+                };
+
+                if !expired_or_near {
+                    return Ok(Some(document.access_token));
+                }
+
+                let endpoint = document.token_endpoint.clone().ok_or_else(|| {
+                    ConnectionError::Upstream(
+                        "token endpoint unknown — re-authorize the connection".into(),
+                    )
+                })?;
+                let refreshed = super::infrastructure::oauth::refresh_tokens(
+                    &self.policy,
+                    &endpoint,
+                    &document.client_id,
+                    document.client_secret.as_deref(),
+                    &refresh_token,
+                )
+                .await;
+
+                match refreshed {
+                    Ok(creds) => {
+                        let refreshed_document = super::domain::OAuthTokenDocument {
+                            access_token: creds.access_token,
+                            refresh_token: creds.refresh_token.or(document.refresh_token.clone()),
+                            expires_at: creds.expires_at.map(rfc3339_at),
+                            client_id: creds.client_id,
+                            client_secret: creds.client_secret.or(document.client_secret.clone()),
+                            scope: creds.scope.or(document.scope.clone()),
+                            token_endpoint: document.token_endpoint.clone(),
+                        };
+                        self.store_oauth_document(connection.id, &refreshed_document)
+                            .await?;
+                        crate::modules::audit::record(
+                            &self.pool,
+                            Some(connection.owner_user_id),
+                            "connection.oauth_refreshed",
+                            Some("connection"),
+                            Some(connection.id),
+                            serde_json::json!({}),
+                        )
+                        .await;
+                        Ok(Some(refreshed_document.access_token))
+                    }
+                    // Refresh failure: keep the old tokens; ask for re-auth.
+                    Err(e) => Err(ConnectionError::Upstream(format!(
+                        "provider token refresh failed ({}): re-authorize the connection",
+                        e
+                    ))),
+                }
+            }
+            other => Err(ConnectionError::Validation(format!(
+                "unsupported connection auth type: {other}"
+            ))),
+        }
+    }
+
+    fn browser_redirect_uri(&self) -> Result<url::Url, ConnectionError> {
+        self.browser_base_url
+            .join("/auth/provider/callback")
+            .map_err(|e| {
+                ConnectionError::Validation(format!("browser base url misconfigured: {e}"))
+            })
+    }
+
     /// Live-first tool aggregation for the gateway's tools/list: per enabled
     /// connection, use the live upstream tool list when reachable; otherwise
     /// fall back to that connection's latest capability snapshot.
@@ -435,7 +754,7 @@ impl ConnectionsService {
         &self,
         connection: &Connection,
     ) -> Result<Vec<(String, Option<String>, String, Value)>, ConnectionError> {
-        let bearer = self.load_bearer(connection).await?;
+        let bearer = self.upstream_bearer(connection).await?;
         let service = self.connect_timed(&connection.server_url, bearer).await?;
         let peer = service.peer();
         let tools = tokio::time::timeout(std::time::Duration::from_secs(5), peer.list_all_tools())
@@ -547,7 +866,8 @@ impl ConnectionsService {
     }
 
     async fn decorate(&self, c: &Connection) -> Result<Value, ConnectionError> {
-        let has_credential = if c.auth_type == "bearer" {
+        // A stored credential covers bearer secrets and OAuth token documents.
+        let has_credential = if c.auth_type == "bearer" || c.auth_type == "oauth" {
             repo::credential_for_owner(&self.pool, c.owner_user_id, c.id)
                 .await?
                 .is_some()
@@ -669,6 +989,13 @@ fn random_suffix() -> String {
     hex::encode(bytes)
 }
 
+fn rfc3339_at(instant: std::time::Instant) -> String {
+    let now = time::OffsetDateTime::now_utc();
+    let secs = instant.duration_since(std::time::Instant::now()).as_secs() as i64;
+    let expires = now + time::Duration::seconds(secs);
+    rfc3339(expires)
+}
+
 fn rfc3339(t: time::OffsetDateTime) -> String {
     t.format(&time::format_description::well_known::Rfc3339)
         .unwrap_or_default()
@@ -678,15 +1005,37 @@ fn rfc3339_now() -> String {
     rfc3339(time::OffsetDateTime::now_utc())
 }
 
+/// Builds a failed TestResult from a pre-connect failure (auth/missing tokens).
+fn crate_test_failure(err: ConnectionError) -> TestResult {
+    TestResult {
+        ok: false,
+        latency_ms: None,
+        server_info: None,
+        error: Some(map_probe_error(err)),
+        checked_at: rfc3339_now(),
+    }
+}
+
 fn map_probe_error(err: ConnectionError) -> super::domain::TestError {
     let (code, message) = match &err {
         ConnectionError::Ssrf(e) => ("ssrf_blocked", format!("target blocked by policy: {e}")),
         ConnectionError::Upstream(msg) => {
             let text = msg.to_lowercase();
-            if text.contains("unauthorized") || text.contains("401") || text.contains("forbidden") {
+            // Auth-challenge signals come in many shapes (401/403 status codes,
+            // rmcp's "Auth required" wording); classify before anything else.
+            if text.contains("auth required")
+                || text.contains("unauthorized")
+                || text.contains("authentication")
+                || text.contains("authorization")
+                || text.contains("re-authorize")
+                || text.contains("401")
+                || text.contains("403")
+                || text.contains("forbidden")
+            {
                 (
                     "auth_failed",
-                    "authentication failed at the upstream server".into(),
+                    "the upstream server requires authorization this connection does not have                      (providers like Notion require OAuth for MCP; use the bearer type only for                      providers that expose API credentials)"
+                        .into(),
                 )
             } else if text.contains("timed out") || text.contains("timeout") {
                 ("timeout", "upstream did not respond in time".into())
@@ -748,6 +1097,15 @@ fn validate_input(
                 ));
             }
             s.map(ToString::to_string)
+        }
+        super::domain::AuthType::Oauth => {
+            if input.credential.as_deref().map(str::trim).is_some() {
+                return Err(ConnectionError::Validation(
+                    "credential is only valid when auth_type is bearer; OAuth connections are                      authorized through the provider flow"
+                        .into(),
+                ));
+            }
+            None
         }
         super::domain::AuthType::None => {
             if input.credential.as_deref().map(str::trim).is_some() {

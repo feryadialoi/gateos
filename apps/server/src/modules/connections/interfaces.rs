@@ -1,8 +1,10 @@
 //! Connections HTTP interfaces: contract endpoints + /explorer tools list.
 
 use axum::Json;
-use axum::extract::{Path, State};
+
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -11,6 +13,66 @@ use crate::modules::connections::application::ConnectionsService;
 use crate::modules::connections::domain::ConnectionInput;
 use crate::modules::identity::interfaces::AuthUser;
 use crate::platform::ApiError;
+
+// ---------------------------------------------------------------------------
+// provider OAuth authorization flow
+// ---------------------------------------------------------------------------
+
+/// POST /api/v1/connections/{id}/authorize — starts the provider OAuth flow
+/// and returns the browser-facing authorization URL (adapter for the wizard /
+/// connection detail "Authorize with provider" action).
+pub async fn start_authorization(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(PathId { id }): Path<PathId>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    Ok(Json(
+        svc(&state).start_authorization(user.user_id, id).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct ProviderCallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+/// GET /auth/provider/callback — the provider redirects the browser here.
+/// Validates the flow, exchanges the code, stores tokens, redirects to the
+/// connection detail page (success or error).
+pub async fn provider_callback(
+    State(state): State<AppState>,
+    Query(q): Query<ProviderCallbackQuery>,
+) -> Response {
+    let outcome: Result<uuid::Uuid, String> = if let Some(error) = q.error.as_deref() {
+        tracing::warn!(provider_error = %error, "provider oauth denied");
+        Err(format!("provider returned an error: {error}"))
+    } else {
+        state
+            .connections
+            .complete_provider_flow(q.code.as_deref(), q.state.as_deref())
+            .await
+            .map_err(|e| e.to_string())
+    };
+
+    let redirect_target = match outcome {
+        Ok(id) => format!(
+            "{}/connections/{id}?authorized=1",
+            state.config.browser_base_url
+        ),
+        Err(message) => {
+            let encoded =
+                url::form_urlencoded::byte_serialize(message.as_bytes()).collect::<String>();
+            format!(
+                "{}/connections?provider_auth_error={encoded}",
+                state.config.browser_base_url
+            )
+        }
+    };
+
+    Redirect::to(redirect_target.as_str()).into_response()
+}
 
 fn svc(state: &AppState) -> &ConnectionsService {
     &state.connections
@@ -191,6 +253,14 @@ pub fn routes() -> axum::Router<AppState> {
         .route(
             "/api/v1/connections/{id}/capabilities",
             axum::routing::get(get_capabilities),
+        )
+        .route(
+            "/api/v1/connections/{id}/authorize",
+            axum::routing::post(start_authorization),
+        )
+        .route(
+            "/auth/provider/callback",
+            axum::routing::get(provider_callback),
         )
         .route("/api/v1/tools", axum::routing::get(list_tools))
 }

@@ -1,5 +1,6 @@
 //! Connections domain: entity, value objects, naming rules.
 
+use base64::Engine;
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -38,6 +39,7 @@ pub struct ConnectionInput {
 pub enum AuthType {
     None,
     Bearer,
+    Oauth,
 }
 
 impl AuthType {
@@ -45,6 +47,7 @@ impl AuthType {
         match s {
             "none" => Ok(Self::None),
             "bearer" => Ok(Self::Bearer),
+            "oauth" => Ok(Self::Oauth),
             other => Err(format!("unsupported auth_type: {other}")),
         }
     }
@@ -53,6 +56,7 @@ impl AuthType {
         match self {
             Self::None => "none",
             Self::Bearer => "bearer",
+            Self::Oauth => "oauth",
         }
     }
 }
@@ -144,9 +148,54 @@ pub fn slug_from_display_name(display_name: &str) -> String {
     slug
 }
 
-/// Upstream tool names must be `[a-zA-Z0-9_-]{1,64}` (MCP tool naming constraint).
-/// Namespaces them into `{slug}__{name}`, sanitizing both parts; collisions get a
-/// deterministic `_N` suffix ordered by (connection id, tool name).
+/// PKCE S256 pair per RFC 7636: 43-char url-safe verifier + base64url(sha256(verifier)).
+pub fn generate_pkce() -> (String, String) {
+    use rand::TryRngCore;
+    use sha2::Digest;
+    let mut bytes = [0u8; 32];
+    rand::rngs::OsRng
+        .try_fill_bytes(&mut bytes)
+        .expect("OS CSPRNG unavailable");
+    let verifier = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()));
+    (verifier, challenge)
+}
+
+fn sha256_hex(input: &str) -> String {
+    use sha2::Digest;
+    hex::encode(sha2::Sha256::digest(input.as_bytes()))
+}
+
+/// Hashes an OAuth flow state for at-rest comparison (single-use rows).
+pub fn hash_flow_state(state: &str) -> String {
+    sha256_hex(state)
+}
+
+/// The OAuth token envelope document stored (encrypted) in the credential vault.
+/// Providers differ in fields; ensure rotations keep at least one usable token.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct OAuthTokenDocument {
+    pub access_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// RFC3339 expiry of the access token (None = no expiry reported).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<String>,
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    /// Cache of the provider's token endpoint (avoids re-discovery per refresh).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_endpoint: Option<String>,
+}
+
+/// Namespaces upstream tool names into `{slug}__{name}`. Upstream tool names
+/// must be `[a-zA-Z0-9_-]{1,64}` (MCP tool naming constraint); both parts are
+/// sanitized, collisions get a deterministic `_N` suffix ordered by
+/// (connection id, tool name).
 pub fn gateway_tool_name(slug: &str, upstream_tool_name: &str) -> String {
     let sanitized = sanitize_tool_part(upstream_tool_name);
     format!("{}__{}", sanitize_tool_part(slug), sanitized)

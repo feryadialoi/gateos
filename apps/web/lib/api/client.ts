@@ -127,6 +127,12 @@ export const api = {
       "POST",
       `/api/v1/connections/${assertId(id, "connection id")}/disable`,
     ),
+  startAuthorization: (id: string) =>
+    request<{ authorization_url: string; provider: string; scope: string }>(
+      "POST",
+      `/api/v1/connections/${id}/authorize`,
+    ),
+
   testConnection: (id: string) =>
     request<TestResult>(
       "POST",

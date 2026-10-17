@@ -105,11 +105,9 @@ impl OidcProvider {
             client_secret: Some(ClientSecret::new(client_secret.to_string())),
             redirect_url: RedirectUrl::new(redirect_url.to_string())
                 .map_err(|e| IdentityError::AuthFailed(format!("invalid redirect url: {e}")))?,
-            scopes: vec![
-                Scope::new("openid".into()),
-                Scope::new("email".into()),
-                Scope::new("profile".into()),
-            ],
+            // The library adds `openid` automatically (use_openid_scope); we
+            // only add the profile claims we want.
+            scopes: vec![Scope::new("email".into()), Scope::new("profile".into())],
         })
     }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { useState } from "react";
 import {
@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 import { errorMessage, formatDateTime, relativeTime, truncate } from "@/lib/format";
 import type { CapabilitySnapshot } from "@/lib/api/types";
+import { api, ApiError } from "@/lib/api/client";
 import {
   useCapabilities,
   useConnection,
@@ -66,8 +67,19 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export function ConnectionDetail() {
   const params = useParams<{ id: string }>();
   const id = params.id;
+  const searchParams = useSearchParams();
+  const authorized = searchParams.get("authorized");
+  const _ = authorized;
   const connection = useConnection(id);
   const capabilities = useCapabilities(id);
+
+  // Post-authorization feedback (redirect target of the provider OAuth callback).
+  const authorizedFlag = searchParams.get("authorized");
+  React.useEffect(() => {
+    if (authorizedFlag === "1") {
+      toast.success("Provider authorized — refresh capabilities to import tools.");
+    }
+  }, [authorizedFlag]);
   const { enable, disable, remove, test, refresh } = useConnectionMutations(id);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -146,6 +158,25 @@ export function ConnectionDetail() {
         </div>
 
         <div className="flex items-center gap-2">
+          {conn.auth_type === "oauth" && !conn.has_credential ? (
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() =>
+                toast.promise(api.startAuthorization(conn.id), {
+                  loading: "Talking to the provider…",
+                  success: (started: { authorization_url: string; provider: string; scope: string }) => {
+                    window.location.href = started.authorization_url;
+                    return "Redirecting to provider sign-in…";
+                  },
+                  error: (error: unknown) => errorMessage(error),
+                })
+              }
+            >
+              <PlugZap />
+              Authorize with provider
+            </Button>
+          ) : null}
           <Button variant="secondary" size="sm" onClick={testNow}>
             <PlugZap />
             Test
@@ -480,7 +511,7 @@ type EditInitial = {
   display_name: string;
   description: string;
   server_url: string;
-  auth_type: "none" | "bearer";
+  auth_type: "none" | "bearer" | "oauth";
 };
 
 function EditDialog({
@@ -500,7 +531,7 @@ function EditDialog({
   const [form, setForm] = useState<EditInitial>(initial);
   const [credential, setCredential] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [authType, setAuthType] = useState<"none" | "bearer">(initial.auth_type);
+  const [authType, setAuthType] = useState<"none" | "bearer" | "oauth">(initial.auth_type);
 
   async function save() {
     if (!form.display_name.trim()) {
@@ -577,7 +608,7 @@ function EditDialog({
               <Label htmlFor="edit-auth">Auth type</Label>
               <Tabs
                 value={authType}
-                onValueChange={(v) => setAuthType(v as "none" | "bearer")}
+                onValueChange={(v) => setAuthType(v as "none" | "bearer" | "oauth")}
               >
                 <TabsList className="w-full">
                   <TabsTrigger value="none" className="flex-1">None</TabsTrigger>

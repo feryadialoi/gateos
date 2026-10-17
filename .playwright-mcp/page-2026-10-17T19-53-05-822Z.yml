@@ -1,0 +1,40 @@
+- generic [ref=f4e1]:
+  - generic [ref=f4e3]:
+    - generic [ref=f4e4]:
+      - generic [aria-hidden] [ref=f4e6]:
+        - generic [ref=f4e7]: Loading
+        - progressbar [aria-hidden] [ref=f4e8]
+      - main [ref=f4e15]:
+        - generic [ref=f4e16]:
+          - generic [ref=f4e17]: Sign in with Google
+          - generic [ref=f4e23]:
+            - heading "Sign in" [level=1] [ref=f4e24]
+            - generic [ref=f4e26]:
+              - text: to continue to
+              - button "stein-gate" [ref=f4e27] [cursor=pointer]
+        - generic [ref=f4e35]:
+          - generic [ref=f4e40]:
+            - textbox "Email or phone" [active] [ref=f4e41]
+            - generic [aria-hidden]: Email or phone
+          - button "Forgot email?" [ref=f4e45] [cursor=pointer]
+        - generic [ref=f4e47]:
+          - button "Next" [ref=f4e51]
+          - button "Create account" [ref=f4e59]
+    - contentinfo [ref=f4e66]:
+      - combobox "Change language English (United States)" [ref=f4e70] [cursor=pointer]:
+        - generic [aria-hidden]:
+          - generic: English (United States)
+      - list [ref=f4e72]:
+        - listitem [ref=f4e73]:
+          - link "Open Google Account Help Center (external, opens in a new window)" [ref=f4e74] [cursor=pointer]:
+            - /url: https://support.google.com/accounts?hl=en-US&p=account_iph
+            - text: Help
+        - listitem [ref=f4e75]:
+          - link "Privacy Policy (external, opens in a new window)" [ref=f4e76] [cursor=pointer]:
+            - /url: https://accounts.google.com/TOS?loc=ID&hl=en-US&privacy=true
+            - text: Privacy
+        - listitem [ref=f4e77]:
+          - link "Google Terms of Service (external, opens in a new window)" [ref=f4e78] [cursor=pointer]:
+            - /url: https://accounts.google.com/TOS?loc=ID&hl=en-US
+            - text: Terms
+  - iframe [ref=f4e79]

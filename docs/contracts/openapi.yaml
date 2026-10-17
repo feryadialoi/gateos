@@ -158,6 +158,44 @@ paths:
         "204": { description: Deleted }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/connections/{id}/authorize:
+    post:
+      tags: [connections]
+      summary: Start the provider OAuth authorization flow (discovery + dynamic registration + PKCE state)
+      description: >
+        Only for auth_type=oauth connections. Returns a browser-facing authorization_url;
+        opening it sends the user to the provider's consent screen. The provider redirects
+        back to /auth/provider/callback which completes the code exchange and stores
+        encrypted tokens.
+      operationId: startConnectionAuthorization
+      parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+      responses:
+        "200":
+          description: Authorization flow created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization_url]
+                properties:
+                  authorization_url: { type: string, format: uri }
+                  provider: { type: string }
+                  scope: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "502": { $ref: "#/components/responses/UpstreamUnavailable" }
+  /auth/provider/callback:
+    get:
+      tags: [auth]
+      summary: Provider OAuth callback (browser redirect; completes the flow)
+      operationId: providerOAuthCallback
+      parameters:
+        - { name: code, in: query, required: false, schema: { type: string } }
+        - { name: state, in: query, required: false, schema: { type: string } }
+        - { name: error, in: query, required: false, schema: { type: string } }
+      responses:
+        "302": { description: Redirect to the web app (connection page or error) }
   /api/v1/connections/{id}/enable:
     post:
       tags: [connections]
@@ -397,7 +435,7 @@ components:
         server_url: { type: string, format: uri }
         auth_type:
           type: string
-          enum: [none, bearer]
+          enum: [none, bearer, oauth]
         credential:
           description: Provider secret for auth_type=bearer (write-only, never returned)
           type: string
@@ -411,7 +449,7 @@ components:
         description: { type: string, nullable: true }
         server_url: { type: string }
         transport_type: { type: string, enum: [streamable_http] }
-        auth_type: { type: string, enum: [none, bearer] }
+        auth_type: { type: string, enum: [none, bearer, oauth] }
         status: { type: string, enum: [active, disabled] }
         enabled: { type: boolean }
         slug: { type: string }

@@ -75,6 +75,7 @@ pub async fn app_state(database_url: &str) -> AppState {
         upstream,
         policy,
         encryption,
+        url::Url::parse("http://localhost:3000").unwrap(),
     ));
 
     AppState {

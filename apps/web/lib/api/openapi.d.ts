@@ -145,6 +145,43 @@ export interface paths {
         patch: operations["updateConnection"];
         trace?: never;
     };
+    "/api/v1/connections/{id}/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the provider OAuth authorization flow (discovery + dynamic registration + PKCE state)
+         * @description Only for auth_type=oauth connections. Returns a browser-facing authorization_url; opening it sends the user to the provider's consent screen. The provider redirects back to /auth/provider/callback which completes the code exchange and stores encrypted tokens.
+         */
+        post: operations["startConnectionAuthorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/provider/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider OAuth callback (browser redirect; completes the flow) */
+        get: operations["providerOAuthCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/{id}/enable": {
         parameters: {
             query?: never;
@@ -360,7 +397,7 @@ export interface components {
             /** Format: uri */
             server_url: string;
             /** @enum {string} */
-            auth_type: "none" | "bearer";
+            auth_type: "none" | "bearer" | "oauth";
             /** @description Provider secret for auth_type=bearer (write-only, never returned) */
             credential?: string | null;
         };
@@ -373,7 +410,7 @@ export interface components {
             /** @enum {string} */
             transport_type: "streamable_http";
             /** @enum {string} */
-            auth_type: "none" | "bearer";
+            auth_type: "none" | "bearer" | "oauth";
             /** @enum {string} */
             status: "active" | "disabled";
             enabled: boolean;
@@ -776,6 +813,59 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    startConnectionAuthorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorization flow created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        authorization_url: string;
+                        provider?: string;
+                        scope?: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["UpstreamUnavailable"];
+        };
+    };
+    providerOAuthCallback: {
+        parameters: {
+            query?: {
+                code?: string;
+                state?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the web app (connection page or error) */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     enableConnection: {

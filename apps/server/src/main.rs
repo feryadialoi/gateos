@@ -91,6 +91,7 @@ async fn main() {
             upstream,
             ssrf_policy,
             encryption,
+            cfg.browser_base_url.clone(),
         ),
     );
 

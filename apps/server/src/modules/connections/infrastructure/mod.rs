@@ -1,6 +1,7 @@
-//! Connections infrastructure: PostgreSQL repository + upstream MCP client.
+//! Connections infrastructure: PostgreSQL repository + upstream MCP client + provider OAuth.
 
 pub mod mcp_client;
+pub mod oauth;
 
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -43,6 +44,73 @@ pub async fn entity_for_owner(
     id: Uuid,
 ) -> Result<Option<Connection>, sqlx::Error> {
     find_owned(pool, owner_user_id, id).await
+}
+
+// ---------------------------------------------------------------------------
+// Provider OAuth authorization flows (short-lived, single-use)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, sqlx::FromRow)]
+pub struct ProviderFlowRow {
+    pub user_id: Uuid,
+    pub connection_id: Uuid,
+    pub code_verifier: String,
+    pub client_id: String,
+    pub client_secret_envelope: Option<String>,
+    pub redirect_uri: String,
+    pub token_endpoint: String,
+}
+
+#[allow(clippy::too_many_arguments)] // explicit INSERT column list, self-documenting
+pub async fn save_provider_flow(
+    pool: &PgPool,
+    user_id: Uuid,
+    connection_id: Uuid,
+    state_hash: &str,
+    code_verifier: &str,
+    client_id: &str,
+    client_secret_envelope: Option<&str>,
+    redirect_uri: &str,
+    authorization_endpoint: &str,
+    token_endpoint: &str,
+    scope: Option<&str>,
+    ttl: std::time::Duration,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO provider_oauth_flows \
+         (user_id, connection_id, state_hash, code_verifier, client_id, client_secret_envelope, \
+          redirect_uri, authorization_endpoint, token_endpoint, scope, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + make_interval(secs => $11))",
+    )
+    .bind(user_id)
+    .bind(connection_id)
+    .bind(state_hash)
+    .bind(code_verifier)
+    .bind(client_id)
+    .bind(client_secret_envelope)
+    .bind(redirect_uri)
+    .bind(authorization_endpoint)
+    .bind(token_endpoint)
+    .bind(scope)
+    .bind(ttl.as_secs() as f64)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Consumes the flow row for a state (single-use; expired flows never return).
+pub async fn take_provider_flow(
+    pool: &PgPool,
+    state_hash: &str,
+) -> Result<Option<ProviderFlowRow>, sqlx::Error> {
+    sqlx::query_as::<_, ProviderFlowRow>(
+        "DELETE FROM provider_oauth_flows WHERE state_hash = $1 AND expires_at > now() \
+         RETURNING user_id, connection_id, code_verifier, client_id, client_secret_envelope, \
+                   redirect_uri, token_endpoint",
+    )
+    .bind(state_hash)
+    .fetch_optional(pool)
+    .await
 }
 
 /// Whether a slug is already taken by another connection of the owner.

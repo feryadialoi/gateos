@@ -33,8 +33,8 @@ const templates = [
     name: "Notion",
     icon: NotebookText,
     server_url: "https://mcp.notion.com/mcp",
-    auth_type: "none" as const,
-    hint: "Official Notion MCP server. No credential needed — auth is handled by the workspace OAuth flow on first use.",
+    auth_type: "oauth" as const,
+    hint: "Official Notion MCP server. Authorizes through the Notion OAuth consent flow after the connection is created.",
   },
   {
     id: "github",
@@ -63,7 +63,7 @@ type Form = {
   display_name: string;
   description: string;
   server_url: string;
-  auth_type: "none" | "bearer";
+  auth_type: "none" | "bearer" | "oauth";
   credential: string;
 };
 
@@ -138,6 +138,11 @@ export function NewConnectionWizard() {
       return;
     }
     setStep(3);
+    if (form.auth_type === "oauth") {
+      // Authorization happens with the provider right after creation.
+      setTestResult(null);
+      return;
+    }
     void runValidation();
   }
 
@@ -172,6 +177,20 @@ export function NewConnectionWizard() {
     }
   }
 
+  async function startOauth(connectionId: string) {
+    try {
+      const started = await api.startAuthorization(connectionId);
+      window.location.href = started.authorization_url;
+      return started.authorization_url;
+    } catch (error) {
+      toast.error(
+        error instanceof ApiError ? error.message : "Could not start provider authorization.",
+      );
+      router.push(`/connections/${connectionId}`);
+      return null;
+    }
+  }
+
   function submitCreate() {
     toast.promise(
       create.mutateAsync({
@@ -183,7 +202,11 @@ export function NewConnectionWizard() {
       }),
       {
         loading: "Creating connection…",
-        success: (connection) => {
+        success: async (connection) => {
+          if (form.auth_type === "oauth") {
+            await startOauth(connection.id);
+            return "Opening provider sign-in…";
+          }
           router.push(`/connections/${connection.id}`);
           return `${connection.display_name} connected`;
         },
@@ -521,10 +544,10 @@ function AuthTypePicker({
   value,
   onChange,
 }: {
-  value: "none" | "bearer";
-  onChange: (value: "none" | "bearer") => void;
+  value: "none" | "bearer" | "oauth";
+  onChange: (value: "none" | "bearer" | "oauth") => void;
 }) {
-  const options: { value: "none" | "bearer"; title: string; description: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  const options: { value: "none" | "bearer" | "oauth"; title: string; description: string; icon: React.ComponentType<{ className?: string }> }[] = [
     {
       value: "none",
       title: "No authentication",
@@ -540,7 +563,7 @@ function AuthTypePicker({
   ];
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Auth type">
+    <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Auth type">
       {options.map((option) => (
         <button
           key={option.value}

@@ -401,7 +401,7 @@ async fn handle_tools_call(
         }
     };
 
-    let bearer = match state.connections.load_bearer(&connection).await {
+    let bearer = match state.connections.upstream_bearer(&connection).await {
         Ok(bearer) => bearer,
         Err(e) => {
             state.metrics.record_tool_call(ToolCallOutcome::Error);
