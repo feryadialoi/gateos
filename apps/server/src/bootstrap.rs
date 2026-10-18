@@ -72,6 +72,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         .route("/metrics", get(metrics_endpoint))
+        .layer(axum::middleware::from_fn(security_headers))
         .layer(instrument)
         // JSON 404 keeps the contract's error shape consistent everywhere.
         .fallback(fallback_404)
