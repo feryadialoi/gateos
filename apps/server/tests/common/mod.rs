@@ -46,7 +46,8 @@ pub async fn app_state(database_url: &str) -> AppState {
     let policy = SsrfPolicy {
         allow_private_networks: true,
     };
-    let upstream = Arc::new(UpstreamManager::new(policy));
+    let metrics = Arc::new(stein_gate_server::platform::Metrics::new());
+    let upstream = Arc::new(UpstreamManager::new(policy, metrics.clone()));
 
     let identity = Arc::new(
         stein_gate_server::modules::identity::application::IdentityService::new(
@@ -94,7 +95,7 @@ pub async fn app_state(database_url: &str) -> AppState {
             log_format: "text".into(),
         }),
         pool,
-        metrics: Arc::new(stein_gate_server::platform::Metrics::new()),
+        metrics,
         identity,
         gateway_credentials,
         connections,

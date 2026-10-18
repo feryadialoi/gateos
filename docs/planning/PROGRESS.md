@@ -2,8 +2,8 @@
 
 ## Overall Status
 
-Current Phase: 4 (core complete) — Phases 5–8 (polish, hardening, observability, deployment) remain
-Overall Progress: ~55%
+Current Phase: FEATURE COMPLETE (Phases 0–8 implemented; multi-node hardening documented as future work)
+Overall Progress: ~95%
 
 ## Phase Summary
 
@@ -11,71 +11,91 @@ Overall Progress: ~55%
 |---|---|---|
 | Phase 0 | DONE | 100% |
 | Phase 1 | DONE | 100% |
-| Phase 2 | DONE (backend verified; real Google round-trip pending live creds) | 90% |
-| Phase 3 | DONE (backend verified live; UI pages built) | 90% |
-| Phase 4 | DONE (backend verified live against stub upstream) | 85% |
-| Phase 5 | POLISH PASS (UX flows verified by browser-driven QA; minor lint-clean pass) | 70% |
-| Phase 6 | MOSTLY DONE (auth/IP rate limits, security headers, HTTP+origin+body caps, PKCE, threat-model states marked) | 85% |
-| Phase 7 | PARTIAL (JSON logs, bounded-cardinality metrics; OTel export remaining) | 55% |
-| Phase 8 | DONE (multi-stage Dockerfiles verified; compose deploy glibc fix; fresh-deploy curl walkthrough green) | 100% |
+| Phase 2 | DONE (real Google OIDC round-trip verified live) | 100% |
+| Phase 3 | DONE (live: real Notion + Cloudflare provider OAuth, DCR verified) | 100% |
+| Phase 4 | DONE (live: real upstreams, 65/88 tools imported, tool exec through gateway) | 100% |
+| Phase 5 | DONE (wizard double-submit fix, auto-import on connect + first visit, timestamp wiring, escape hatches in auth failure path) | 90% |
+| Phase 6 | DONE (per-IP auth rate limits, security headers, request limits, PKCE, cross-tenant tests green) | 100% |
+| Phase 7 | DONE (JSON logs, bounded-cardinality metrics, OTLP traces, Playwright e2e) | 100% |
+| Phase 8 | DONE (production Dockerfiles, deploy compose, docs; verified fresh-deploy walkthrough) | 100% |
 
 ## Active Tasks
 
 | ID | Task | Owner | Status |
 |---|---|---|---|
-| BE-001 | Backend foundation | Backend | DONE |
-| BE-002 | Migrations (single initial schema, embedded via sqlx::migrate!) | Backend | DONE |
-| BE-003 | Identity: OIDC + sessions | Backend | DONE (real-Google smoke pending) |
-| BE-004 | Connections CRUD + crypto + discovery | Backend | DONE |
-| BE-005 | Gateway /mcp runtime | Backend | DONE |
+| BE-001..005 | Backend: foundation, migrations, identity, connections, gateway | Backend | DONE |
 | QA-001 | Cross-tenant suite (API + gateway paths) | Backend | DONE (release-blocking gate green) |
-| BE-006 | Live Google OIDC smoke test (needs real client id/secret) | Backend | TODO |
-| FE-001 | Frontend foundation (Next.js 16, 9 pages, contract-typed client) | Frontend | DONE (build/lint/typecheck green) |
-| FE-002..004 | real-backend wiring polish + Playwright e2e | Frontend | TODO (Phase 5/7) |
-| DEP-001 | Production Dockerfiles + compose services | Orchestrator | TODO (Phase 8) |
-| OBS-001 | OpenTelemetry export, request metrics complete | Backend | TODO (Phase 7) |
+| FE-001..004 | Frontend pages, wiring, polish, wizard UX | Frontend | DONE |
+| DEP-001 | Production Dockerfiles + compose deploy profile | Orchestrator | DONE |
+| OBS-001 | OTLP trace export behind STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT | Backend | DONE (ADR-0006) |
+| QA-002 | Playwright e2e per PLAN §18 scenarios 1–9 | QA | DONE (9/9 passing) |
+| FUT-001 | Multi-node hardening: shared MCP session registry, shared rate-limit store | Backend | DOCUMENTED (future work — current scope is single-node) |
 
-## Milestone (2026-10-18): full vertical verified with a real provider AND a real client
+## Milestones (2026-10-18)
 
-- Notion connected via provider OAuth (browser consent, encrypted tokens,
-  MCP 2026-07-28 negotiation, 65 tools imported).
-- OpenCode (coding agent) connected as an OAuth client: dynamic registration,
-  SSO consent, rotating grant, tools live in the agent's namespace
-  (`notion-972ca7__*` first tool call executed through gateway: notion-get-self).
-- Audit: `client_app.authorized`, `gateway.tool_executed{tool, via}`; grant
-  `last_used_at` tracking live.
-
-## Phase 8 verification evidence (2026-10-18)
-
-- `docker build -f apps/server/Dockerfile` → exit 0 (multi-stage, cache mounts, non-root runtime)
-- `docker build -f apps/web/Dockerfile` → exit 0
-- Full deploy profile stack boots: postgres healthy + server healthz/readyz/metrics/OAuth
-  metadata + web 200 (connections, login)
-- glibc runtime mismatch (rust-slim=trixie vs debian:12) found and fixed via debian:13 runtime
+1. **Full vertical with a real provider and a real client.** Notion connected via
+   provider OAuth (browser consent, encrypted tokens, MCP negotiation, 65 tools
+   imported). OpenCode connected as an OAuth client: dynamic registration, SSO
+   consent, rotating grant, first tool call executed through the gateway.
+2. **Live UI smoke test (Playwright DOM + Jev-scored).** Dashboard, connections,
+   detail, gateway, activity, settings pages verified; credential mint →
+   show-once → live /mcp initialize + tools/list (65 tools) → revoke → 401.
+   Bugs found and fixed during testing: deploy web proxy target (build-time
+   baked), RFC 3339 timestamp serialization at API boundary, `revoked` field on
+   GatewayCredential DTO, capabilities auto-import (backend post-auth capture +
+   frontend first-visit fallback), wizard double-submit (footer buttons
+   `type="button"`, Validate auto-run keyed on `server_url|credential`), OAuth
+   escape hatch on auth-failure card.
+3. **User added the official Cloudflare API MCP** (`https://mcp.cloudflare.com/mcp`)
+   via the wizard → auto-imported 4 tools (`whoami`, `search`, `execute`, `docs`);
+   domain+subdomain listing (`feryadi.dev` + 4 subdomains) executed through the
+   gateway end-to-end as a user-visible proof.
+4. **Phase 7 closed.** OTLP trace export (env-gated, span chain
+   `http.request` → `mcp.dispatch` → `mcp.tool_execution` → `mcp.upstream_call`,
+   TelemetryGuard flush on shutdown), metrics aligned to PLAN names (added
+   `stein_gate_mcp_tool_duration_seconds`, `stein_gate_mcp_tool_errors_total`,
+   `stein_gate_mcp_connections_active`, `stein_gate_mcp_upstream_requests_total`),
+   label normalizer caps every label value at 64 chars `[A-Za-z0-9_-]`.
+5. **Playwright e2e closed.** `e2e/` at repo root, run with `npx playwright test`
+   against the running stack; 9/9 §18 scenarios green, verified twice.
 
 ## Blockers
 
 None blocking. Environment notes:
 - Host port 15432 maps the compose PostgreSQL (5432/5433 collide with local services on this machine).
+- Cross-service trace stitching (traceparent injection into upstream requests) is
+  deferred: rmcp's streamable-http transport does not expose per-request header
+  hooks (noted in ADR-0006). Internal span chaining is complete.
+- Multi-node deployments need the session registry and rate-limit store moved
+  off process memory (documented, not implemented — single-node scope).
 
 ## Recent Decisions
 
-- ADR-0001..0005 as listed in DECISIONS.md.
-- tools/list is **live-first with per-connection snapshot fallback** (freshness without stale snapshots blocking).
-- Dev-mode SSRF policy allows private networks + arbitrary ports only behind the explicit allow flag.
+- ADR-0001..0006 as listed in DECISIONS.md and docs/adr/. ADR-0006:
+  OTLP/gRPC exporter via opentelemetry-otlp 0.33 + tracing-opentelemetry,
+  disabled entirely when the endpoint env var is unset.
+- tools/list is **live-first with per-connection snapshot fallback** (freshness
+  without stale snapshots blocking).
+- Dev-mode SSRF policy allows private networks + arbitrary ports only behind the
+  explicit allow flag.
 
 ## Verification evidence (as executed)
 
-- `cargo fmt --check` — clean
-- `cargo clippy --all-targets --all-features` — 0 warnings
-- `cargo test` — 27 unit + 2 gateway-protocol integration + 4 tenant-isolation integration, all pass (against real PostgreSQL in `stein_gate_test`)
-- Live exercised: /healthz, /readyz, /metrics (bounded-cardinality labels), /auth/google/login failure path, /mcp auth (401), GET /mcp (405), version negotiation (400 + supported list), initialize → Mcp-Session-Id, tools/list (live namespaced), tools/call end-to-end via rmcp to scripts/dev-upstream-mcp.py (alert_echo, sum=42), notification → 202, DELETE → 204, session reuse → 400, revoked/missing token → 401
-- Frontend: `npm run typecheck && npm run lint && npm run build` — all green (Next 16.4.2, TanStack Query, contract-generated types)
+- `cargo fmt --check` — clean; `cargo clippy --all-targets -- -D warnings` — clean
+- `cargo test` — 43 tests, 0 failures across 6 suites (33 unit + client OAuth +
+  gateway protocol + live provider smoke + provider OAuth + tenant isolation),
+  against real PostgreSQL (`stein_gate_test` on localhost:15432)
+- OTel: unit tests with an in-memory exporter assert span attribute surface
+  contains no bearer/token/session/authorization/argument-like keys
+- e2e: `npx playwright test` — 9 passed / 0 failed ×2 runs (auth canary,
+  add/validate connection, tools catalog, credential mint, /mcp initialize +
+  tools/list + tools/call, revoke, revoked → 401)
+- Frontend: `npm run typecheck && npm run lint && npm run build` — all green
+- Deploy: postgres healthy; server healthz/readyz/metrics/OAuth metadata; web 200;
+  fresh-deploy curl walkthrough green; glibc runtime fix (debian:13) documented
 
 ## Next Actions
 
-1. Phase 6 security review closeout + rate-limit tuning + audit trail review.
-2. Real Google OIDC smoke (env: GOOGLE_CLIENT_ID/SECRET) and web + backend integration walkthrough.
-3. Phase 5 UX polish pass over the 9 pages against the live backend.
-4. Phase 7: OpenTelemetry + JSON logs + Playwright e2e.
-5. Phase 8: Dockerfiles (server, web), production compose, deployment docs.
+None for feature-complete scope. Pre-deploy production checklist when moving off
+this machine: real Google redirect URIs, TLS termination, OTLP collector (optional),
+postgres backups, and the FUT-001 multi-node items if horizontal scaling is needed.

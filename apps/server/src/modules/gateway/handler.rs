@@ -13,6 +13,20 @@ use crate::app_state::AppState;
 use crate::modules::gateway::jsonrpc::{IdValue, InboundMessage, OutboundResponse, RpcError};
 use crate::platform::ApiError;
 use crate::platform::metrics::ToolCallOutcome;
+use tracing::Instrument as _;
+
+/// Upstream failure → bounded `error_kind` label (PLAN §7: never raw
+/// error strings or arguments as labels/attributes).
+fn upstream_error_kind(
+    e: &crate::modules::connections::infrastructure::mcp_client::UpstreamError,
+) -> &'static str {
+    use crate::modules::connections::infrastructure::mcp_client::UpstreamError;
+    match e {
+        UpstreamError::Ssrf(_) => "ssrf",
+        UpstreamError::Timeout => "upstream_timeout",
+        UpstreamError::Other(_) => "upstream_call",
+    }
+}
 
 /// Protocol versions this gateway's downstream surface supports (ADR-0003).
 const SUPPORTED_VERSIONS: [&str; 3] = ["2025-03-26", "2025-06-18", "2025-11-25"];
@@ -144,8 +158,14 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
         }
     }
 
-    // ---- 7) Dispatch.
-    match handle_message(state, &message, &caller, protocol_key).await {
+    // ---- 7) Dispatch. The dispatch span nests under the per-request
+    // `http.request` span, so an OTLP collector sees the full request chain.
+    let method_name = message.method.clone();
+    let dispatch_span = tracing::info_span!("mcp.dispatch", method = %method_name);
+    match handle_message(state, &message, &caller, protocol_key)
+        .instrument(dispatch_span)
+        .await
+    {
         DispatchResult::Response(response) => response,
         DispatchResult::Accepted => (StatusCode::ACCEPTED, ()).into_response(),
         DispatchResult::Error(err) => {
@@ -415,23 +435,43 @@ async fn handle_tools_call(
         Ok(Some(pair)) => pair,
         Ok(None) => {
             state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+            state.metrics.record_tool_error(
+                crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                "unknown_tool",
+            );
             return DispatchResult::Error(RpcError::tool_execution(format!(
                 "unknown tool: {requested_name}"
             )));
         }
-        Err(e) => {
+        Err(_) => {
             state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+            state.metrics.record_tool_error(
+                crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                "resolution_failed",
+            );
             return DispatchResult::Error(RpcError::internal_data(format!(
-                "tool resolution failed: {e}"
+                "tool resolution failed: {requested_name}"
             )));
         }
     };
 
+    // Bounded telemetry namespace: the connection slug, never the raw tool
+    // name, the connection id, or the call arguments (PLAN §7/§15).
+    let tool_namespace = crate::modules::connections::domain::sanitize_tool_part(&connection.slug);
+    let span = crate::platform::telemetry::tool_execution_span(&tool_namespace, &upstream_tool);
+
     let bearer = match state.connections.upstream_bearer(&connection).await {
         Ok(bearer) => bearer,
-        Err(e) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Error);
-            return DispatchResult::Error(RpcError::tool_execution(e.to_string()));
+        Err(_) => {
+            state
+                .metrics
+                .record_tool_call_in(&tool_namespace, ToolCallOutcome::Error);
+            state
+                .metrics
+                .record_tool_error(&tool_namespace, "credentials_unavailable");
+            return DispatchResult::Error(RpcError::tool_execution(
+                "failed to resolve upstream credential".to_string(),
+            ));
         }
     };
 
@@ -445,7 +485,12 @@ async fn handle_tools_call(
     {
         Ok(service) => service,
         Err(e) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Error);
+            state
+                .metrics
+                .record_tool_call_in(&tool_namespace, ToolCallOutcome::Error);
+            state
+                .metrics
+                .record_tool_error(&tool_namespace, upstream_error_kind(&e));
             return DispatchResult::Error(RpcError::tool_execution(format!(
                 "upstream connection failed: {}",
                 e.as_message()
@@ -453,15 +498,22 @@ async fn handle_tools_call(
         }
     };
 
+    let started = std::time::Instant::now();
     let call_result = state
         .connections
         .upstream()
         .call_tool(&service, &upstream_tool, arguments)
+        .instrument(span.clone())
         .await;
+    state
+        .metrics
+        .observe_tool_duration(&tool_namespace, started.elapsed().as_secs_f64());
 
     match call_result {
         Ok(result) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Success);
+            state
+                .metrics
+                .record_tool_call_in(&tool_namespace, ToolCallOutcome::Success);
             crate::modules::audit::record(
                 &state.pool,
                 Some(caller.user_id),
@@ -471,6 +523,7 @@ async fn handle_tools_call(
                 serde_json::json!({ "tool": upstream_tool, "ok": true, "via": caller.via }),
             )
             .await;
+            span.record("outcome", "success");
             let result_json =
                 serde_json::to_value(&result).unwrap_or_else(|_| serde_json::json!({}));
             DispatchResult::Response(rpc_response(
@@ -479,7 +532,12 @@ async fn handle_tools_call(
             ))
         }
         Err(e) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Error);
+            state
+                .metrics
+                .record_tool_call_in(&tool_namespace, ToolCallOutcome::Error);
+            state
+                .metrics
+                .record_tool_error(&tool_namespace, upstream_error_kind(&e));
             crate::modules::audit::record(
                 &state.pool,
                 Some(caller.user_id),
@@ -489,6 +547,8 @@ async fn handle_tools_call(
                 serde_json::json!({ "tool": upstream_tool, "ok": false, "via": caller.via }),
             )
             .await;
+            span.record("outcome", "error");
+            span.record("error_kind", upstream_error_kind(&e));
             DispatchResult::Error(RpcError::tool_execution(e.as_message()))
         }
     }

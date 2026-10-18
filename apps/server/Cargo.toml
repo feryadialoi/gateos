@@ -45,9 +45,15 @@ rmcp = { version = "3.5.1", default-features = false, features = [
   "transport-streamable-http-client-reqwest",
   "reqwest",
 ] }
+opentelemetry = { version = "0.33.1", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-otlp = { version = "0.33.1", default-features = false, features = ["grpc-tonic", "trace"] }
+tracing-opentelemetry = { version = "0.34.0", default-features = false }
 
 [dev-dependencies]
 # kept minimal; integration tests reuse the crate itself
+# The in-memory span exporter used by the sensitive-data unit tests.
+opentelemetry_sdk = { version = "0.33.1", features = ["testing"] }
 
 [profile.dev]
 opt-level = 0

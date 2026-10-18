@@ -13,8 +13,10 @@ use rmcp::model::ProtocolVersion;
 use rmcp::service::{ClientLifecycleMode, RoleClient, RunningService, serve_client_with_lifecycle};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use tracing::Instrument as _;
 use uuid::Uuid;
 
+use crate::platform::metrics::{Metrics, UpstreamOutcome};
 use crate::platform::ssrf::{PublicDnsResolver, SsrfPolicy};
 
 pub type UpstreamClient = RunningService<RoleClient, ()>;
@@ -49,6 +51,7 @@ pub struct UpstreamManager {
     cache: DashMap<Uuid, CachedUpstream>,
     policy: SsrfPolicy,
     global_permits: Arc<tokio::sync::Semaphore>,
+    metrics: Arc<Metrics>,
 }
 
 /// Cached upstream session plus its cancellation token; `terminate` consumes
@@ -66,11 +69,12 @@ impl CachedUpstream {
 }
 
 impl UpstreamManager {
-    pub fn new(policy: SsrfPolicy) -> Self {
+    pub fn new(policy: SsrfPolicy, metrics: Arc<Metrics>) -> Self {
         Self {
             cache: DashMap::new(),
             policy,
             global_permits: Arc::new(tokio::sync::Semaphore::new(64)),
+            metrics,
         }
     }
 
@@ -111,6 +115,7 @@ impl UpstreamManager {
                 created_at: Instant::now(),
             },
         );
+        self.metrics.set_connections_active(self.cache.len());
         Ok(service)
     }
 
@@ -119,6 +124,7 @@ impl UpstreamManager {
         if let Some((_, cached)) = self.cache.remove(&connection_id) {
             cached.terminate();
         }
+        self.metrics.set_connections_active(self.cache.len());
     }
 
     pub fn invalidate_all(&self) {
@@ -126,6 +132,7 @@ impl UpstreamManager {
         for id in ids {
             self.invalidate(id);
         }
+        self.metrics.set_connections_active(self.cache.len());
     }
 
     /// Creates a fresh client session without touching the cache (probes/tests).
@@ -161,7 +168,21 @@ impl UpstreamManager {
 
         let future = service.call_tool(params);
         let _permit = permit;
-        match tokio::time::timeout(CALL_TIMEOUT, future).await {
+        let span = tracing::info_span!(
+            "mcp.upstream_call",
+            tool = %tool_name,
+            // No arguments, tokens, or session attributes here — the span only
+            // carries the upstream tool name and the bounded outcome.
+        );
+        let result = tokio::time::timeout(CALL_TIMEOUT, future.instrument(span.clone())).await;
+        let outcome = match &result {
+            Ok(Ok(_)) => UpstreamOutcome::Success,
+            Ok(Err(_)) => UpstreamOutcome::Error,
+            Err(_) => UpstreamOutcome::Timeout,
+        };
+        span.record("outcome", outcome.as_str());
+        self.metrics.record_upstream_request(outcome);
+        match result {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(e)) => Err(UpstreamError::Other(e.to_string())),
             Err(_) => Err(UpstreamError::Timeout),

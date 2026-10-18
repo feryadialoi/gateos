@@ -83,6 +83,7 @@ export function ConnectionDetail() {
   // failed post-authorization import) runs the handshake once on first visit.
   // Once-only per page mount — failures fall back to the manual button.
   const autoImportedFor = React.useRef<string | null>(null);
+  const { enable, disable, remove, test, refresh } = useConnectionMutations(id);
   React.useEffect(() => {
     if (autoImportedFor.current === id) return;
     if (
@@ -96,8 +97,7 @@ export function ConnectionDetail() {
         autoImportedFor.current = null;
       });
     }
-  }, [id, connection.data, capabilities.data]);
-  const { enable, disable, remove, test, refresh } = useConnectionMutations(id);
+  }, [id, connection.data, capabilities.data, refresh]);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 

@@ -16,7 +16,8 @@ async fn main() {
         }
     };
 
-    platform::telemetry::init(&cfg.log_level, &cfg.log_format);
+    // OTLP guard must live for the whole process (flushes spans on shutdown).
+    let _telemetry = platform::telemetry::init(&cfg.log_level, &cfg.log_format);
     tracing::info!(
         environment = cfg.environment.as_str(),
         "starting stein-gate"
@@ -73,12 +74,15 @@ async fn main() {
             }),
     );
 
+    let metrics = Arc::new(platform::Metrics::new());
+
     let ssrf_policy = stein_gate_server::platform::ssrf::SsrfPolicy {
         allow_private_networks: cfg.allow_private_networks,
     };
     let upstream = Arc::new(
         stein_gate_server::modules::connections::infrastructure::mcp_client::UpstreamManager::new(
             ssrf_policy,
+            metrics.clone(),
         ),
     );
 
@@ -98,7 +102,7 @@ async fn main() {
     let state = AppState {
         config: Arc::new(cfg),
         pool,
-        metrics: Arc::new(platform::Metrics::new()),
+        metrics,
         identity,
         gateway_credentials,
         connections,
