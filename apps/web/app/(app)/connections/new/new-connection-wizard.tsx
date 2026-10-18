@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
 import {
@@ -144,14 +144,27 @@ export function NewConnectionWizard() {
       setStepError("Enter the bearer token (at least a few characters).");
       return;
     }
-    setStep(3);
     if (form.auth_type === "oauth") {
       // Authorization happens with the provider right after creation.
       setTestResult(null);
-      return;
     }
-    void runValidation();
+    setStep(3);
+    // Validation (non-OAuth) auto-runs when the Validate step mounts.
   }
+
+  // Validate auto-runs whenever the step is entered without a fresh result —
+  // including re-entry after going Back, and after changing the token or URL
+  // (the guard key includes both). A passing result is kept: returning shows
+  // the last good handshake without re-running.
+  const validatedFor = React.useRef<string | null>(null);
+  const validationKey = `${form.server_url}|${form.credential}`;
+  React.useEffect(() => {
+    if (step !== 3 || isOauth) return;
+    if (validatedFor.current === validationKey) return;
+    validatedFor.current = validationKey;
+    void runValidation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, isOauth]);
 
   async function runValidation() {
     setValidating(true);
@@ -247,17 +260,7 @@ export function NewConnectionWizard() {
 
   const hasNext = step > 0;
   const nextLabel =
-    step === 1
-      ? "Next"
-      : step === 2
-        ? "Next"
-        : step === 3
-          ? form.auth_type === "oauth"
-            ? "Continue"
-            : testResult?.ok
-              ? "Continue"
-              : "Re-run check"
-          : "Create connection";
+    step === 1 ? "Next" : step === 2 ? "Next" : step === 3 && isOauth ? "Continue" : "Create connection";
 
   return (
     <Card className="overflow-hidden">
@@ -336,7 +339,7 @@ export function NewConnectionWizard() {
                 event.preventDefault();
                 submitDetails();
               }}
-              id="wizard-step"
+             
             >
               <div className="grid gap-1.5">
                 <Label htmlFor="display_name">Display name</Label>
@@ -389,7 +392,7 @@ export function NewConnectionWizard() {
                 event.preventDefault();
                 submitAuth();
               }}
-              id="wizard-step"
+             
             >
               <AuthTypePicker
                 value={form.auth_type}
@@ -449,6 +452,11 @@ export function NewConnectionWizard() {
               <ValidationResult
                 result={testResult}
                 onRetry={() => void runValidation()}
+                onSwitchToOauth={
+                  form.auth_type === "bearer"
+                    ? () => patch({ auth_type: "oauth", credential: "" })
+                    : undefined
+                }
               />
             ) : null}
           </StepShell>
@@ -513,25 +521,34 @@ export function NewConnectionWizard() {
           Back
         </Button>
         <div className="flex items-center gap-2">
-          {step === 3 && form.auth_type !== "oauth" ? (
-            <Button variant="secondary" onClick={() => void runValidation()} disabled={validating}>
-              Re-run check
-            </Button>
-          ) : null}
           {step === 0 ? (
             <Button variant="secondary" onClick={() => pickTemplate("custom")}>
               Custom URL
               <ArrowRight />
             </Button>
+          ) : null}
+          {step === 3 && !isOauth ? (
+            // Validate step: the primary is either Continue (handshake ok) or
+            // a single Re-run action — never two identically-labelled buttons.
+            testResult?.ok ? (
+              <Button onClick={() => setStep(4)}>
+                Continue
+                <ArrowRight />
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => void runValidation()}
+                disabled={validating}
+              >
+                {validating ? <Loader className="animate-spin" /> : null}
+                Re-run check
+              </Button>
+            )
           ) : (
             <Button
+              type="button"
               onClick={advance}
-              disabled={
-          step === 3 &&
-          form.auth_type !== "oauth" &&
-          (validating || (!!testResult && !testResult.ok))
-        }
-              form={step === 1 || step === 2 ? "wizard-step" : undefined}
             >
               {step === 4 ? <Check /> : null}
               {nextLabel}
@@ -636,9 +653,11 @@ function AuthTypePicker({
 function ValidationResult({
   result,
   onRetry,
+  onSwitchToOauth,
 }: {
   result: TestResult;
   onRetry: () => void;
+  onSwitchToOauth?: () => void;
 }) {
   if (result.ok) {
     return (
@@ -672,6 +691,14 @@ function ValidationResult({
     protocol_error: "The endpoint responded but not with an MCP handshake. Is it really an MCP server?",
     ssrf_blocked: "The gateway blocks requests to private/internal networks by policy.",
   };
+  const hint = result.error
+    ? (explanations[result.error.code] ?? result.error.message)
+    : "Unknown failure.";
+  // The backend's canned explanation often restates the hint; showing both
+  // reads as one broken run-on sentence. Show the raw detail only when it adds
+  // information.
+  const rawMessage = result.error?.message;
+  const rawAddsInfo = rawMessage && rawMessage !== hint && !hint.startsWith(rawMessage.slice(0, 40));
 
   return (
     <div className="rounded-md border border-danger/30 bg-raised px-4 py-4" role="alert">
@@ -679,15 +706,21 @@ function ValidationResult({
         <CircleX className="size-4" aria-hidden />
         Validation failed{result.error ? ` · ${result.error.code}` : ""}
       </p>
-      <p className="mt-2 text-[13px] leading-relaxed text-muted">
-        {result.error
-          ? (explanations[result.error.code] ?? result.error.message)
-          : "Unknown failure."}
-      </p>
-      <p className="mt-1 break-all font-mono text-xs text-subtle">{result.error?.message}</p>
-      <Button variant="secondary" size="sm" className="mt-3" onClick={onRetry}>
-        Retry validation
-      </Button>
+      <p className="mt-2 text-[13px] leading-relaxed text-muted">{hint}</p>
+      {rawAddsInfo ? (
+        <p className="mt-1 break-all font-mono text-xs text-subtle">{rawMessage}</p>
+      ) : null}
+      <div className="mt-3 flex items-center gap-2">
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Retry validation
+        </Button>
+        {result.error?.code === "auth_failed" && onSwitchToOauth ? (
+          <Button variant="secondary" size="sm" onClick={onSwitchToOauth}>
+            <PlugZap />
+            Use provider sign-in (OAuth)
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

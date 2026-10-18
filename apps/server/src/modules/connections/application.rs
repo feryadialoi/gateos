@@ -1050,7 +1050,7 @@ fn map_probe_error(err: ConnectionError) -> super::domain::TestError {
             {
                 (
                     "auth_failed",
-                    "the upstream server requires authorization this connection does not have                      (providers like Notion require OAuth for MCP; use the bearer type only for                      providers that expose API credentials)"
+                    "the upstream server rejected the credential (401) — check the token, or switch to provider sign-in (OAuth) for MCP servers like Notion"
                         .into(),
                 )
             } else if text.contains("timed out") || text.contains("timeout") {
