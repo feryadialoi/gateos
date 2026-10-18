@@ -71,17 +71,51 @@ pub fn hash_token(token: &str) -> String {
 // Registration (RFC 7591 dynamic client registration, public clients only)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct RegistrationRequest {
     pub client_name: String,
-    /// Exact-match redirect URIs; localhost loopbacks permitted for agents.
-    pub redirect_uris: Vec<String>,
+    /// RFC 7591 wants an array, but several agents send a single string or
+    /// nothing at all (relying on loopback-only redirects, RFC 8252 §7.3).
+    #[serde(default)]
+    pub redirect_uris: Option<serde_json::Value>,
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
     #[serde(default)]
     pub token_endpoint_auth_method: Option<String>,
     #[serde(default)]
     pub grant_types: Vec<String>,
     #[serde(default)]
     pub response_types: Vec<String>,
+}
+
+impl RegistrationRequest {
+    /// Normalizes into an exact-match list; an empty list means
+    /// "loopback-only redirects" (validated at authorization time).
+    fn normalized_redirect_uris(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        match &self.redirect_uris {
+            Some(serde_json::Value::Array(items)) => {
+                for item in items {
+                    if let Some(uri) = item.as_str() {
+                        out.push(uri.to_string());
+                    }
+                }
+            }
+            Some(serde_json::Value::String(single)) => {
+                out.push(single.clone());
+            }
+            _ => {}
+        }
+        if let Some(single) = &self.redirect_uri
+            && !single.trim().is_empty()
+        {
+            out.push(single.trim().to_string());
+        }
+        // Deduplicate while preserving order.
+        let mut seen = std::collections::HashSet::new();
+        out.retain(|u| seen.insert(u.clone()));
+        out
+    }
 }
 
 pub async fn register_client(
@@ -94,12 +128,8 @@ pub async fn register_client(
             "client_name must be 1-100 characters".into(),
         ));
     }
-    if request.redirect_uris.is_empty() {
-        return Err(ClientAuthError::Validation(
-            "redirect_uris must contain at least one http(s) URL".into(),
-        ));
-    }
-    for uri in &request.redirect_uris {
+    let redirect_uris = request.normalized_redirect_uris();
+    for uri in &redirect_uris {
         let parsed = url::Url::parse(uri)
             .map_err(|_| ClientAuthError::Validation(format!("invalid redirect_uri: {uri}")))?;
         if !matches!(parsed.scheme(), "http" | "https") {
@@ -128,7 +158,7 @@ pub async fn register_client(
         )
         .bind(hash_token(&client_id))
         .bind(name)
-        .bind(serde_json::to_value(&request.redirect_uris).map_err(|_| {
+        .bind(serde_json::to_value(&redirect_uris).map_err(|_| {
             ClientAuthError::Validation("redirect_uris serialization failed".into())
         })?)
         .fetch_one(pool)

@@ -19,6 +19,56 @@ use crate::platform::ApiError;
 
 const FLOW_TTL: Duration = Duration::from_secs(600);
 
+fn from_json_redirects(value: &serde_json::Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Exact match against the registration; an empty registered list or no
+/// list at all means loopback-only (RFC 8252 §7.3): scheme+host must match
+/// the request, but the port may vary (agent callback servers bind ephemeral
+/// ports).
+fn redirect_uri_allowed(requested: &str, registered: &[String]) -> bool {
+    let parsed = match url::Url::parse(requested) {
+        Ok(parsed) => parsed,
+        Err(_) => return false,
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return false;
+    }
+    let loopback_host = parsed
+        .host_str()
+        .is_some_and(|host| matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]"));
+
+    if registered.is_empty() {
+        return loopback_host;
+    }
+    if registered.iter().any(|u| u == requested) {
+        return true;
+    }
+    if loopback_host {
+        // Same loopback host + scheme, port free.
+        registered
+            .iter()
+            .filter_map(|candidate| url::Url::parse(candidate).ok())
+            .any(|candidate| {
+                candidate.scheme() == parsed.scheme()
+                    && candidate.host_str().unwrap_or_default()
+                        == parsed.host_str().unwrap_or_default()
+            })
+    } else {
+        false
+    }
+}
+
 fn public_mcp_url(state: &AppState) -> String {
     format!(
         "{}/mcp",
@@ -91,7 +141,7 @@ pub async fn register(
     // Registration is intentionally open (agent-driven flows) but bounded by
     // the route-level rate limit; ids are hashed at rest.
     match clientauth::register_client(&state.pool, &req).await {
-        Ok((client_id, _row)) => {
+        Ok((client_id, row)) => {
             crate::modules::audit::record(
                 &state.pool,
                 None,
@@ -101,14 +151,14 @@ pub async fn register(
                 serde_json::json!({ "name": req.client_name.trim() }),
             )
             .await;
+            // Full RFC 7591 registration response — strict agents validate it.
             (
                 StatusCode::CREATED,
                 Json(serde_json::json!({
                     "client_id": client_id,
-                    "client_id_issued_at": std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_secs())
-                        .unwrap_or(0),
+                    "client_id_issued_at": row.created_at.unix_timestamp(),
+                    "client_name": row.client_name,
+                    "redirect_uris": from_json_redirects(&row.redirect_uris),
                     "token_endpoint_auth_method": "none",
                     "grant_types": ["authorization_code", "refresh_token"],
                     "response_types": ["code"],
@@ -170,7 +220,7 @@ pub async fn authorize(
     };
     let registered: Vec<String> =
         serde_json::from_value(registration.redirect_uris).unwrap_or_default();
-    if !registered.iter().any(|u| u == &q.redirect_uri) {
+    if !redirect_uri_allowed(&q.redirect_uri, &registered) {
         return consent_error_page(
             &state,
             "redirect_uri does not match the client registration",

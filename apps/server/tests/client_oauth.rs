@@ -424,3 +424,77 @@ async fn coding_agent_oauth_sso_flow() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn agent_registration_variants_accepted() {
+    let Some(db_url) = test_database_url() else {
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
+        return;
+    };
+    let state = app_state(&db_url).await;
+
+    // 1. RFC 7591 canonical: redirect_uris array — full metadata echoed back.
+    let (status, body, _) = run(
+        &state,
+        "POST",
+        "/oauth/register",
+        &[("Content-Type", "application/json")],
+        Some(
+            r#"{"client_name":"Strict Agent","redirect_uris":["http://127.0.0.1:9007/callback"]}"#,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert!(
+        body["redirect_uris"].is_array(),
+        "response must include redirect_uris: {body}"
+    );
+    assert_eq!(body["redirect_uris"][0], "http://127.0.0.1:9007/callback");
+    assert!(body["client_id"].as_str().unwrap().starts_with("mcp_"));
+
+    // 2. Lenient: single redirect_uri string.
+    let (status, body, _) = run(
+        &state,
+        "POST",
+        "/oauth/register",
+        &[("Content-Type", "application/json")],
+        Some(r#"{"client_name":"String Agent","redirect_uri":"http://127.0.0.1:9102/cb"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["redirect_uris"][0], "http://127.0.0.1:9102/cb");
+
+    // 3. Lenient: no redirect list at all — loopback-only at authorize time,
+    //    and the ephemeral callback port may differ.
+    let (status, body, _) = run(
+        &state,
+        "POST",
+        "/oauth/register",
+        &[("Content-Type", "application/json")],
+        Some(r#"{"client_name":"Loopback Agent"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["redirect_uris"], serde_json::Value::Array(vec![]));
+    let client_id = body["client_id"].as_str().unwrap().to_string();
+
+    let (_verifier, challenge) = pkce_pair();
+    let authorize_url = format!(
+        "/auth/client-app/authorize?client_id={}&redirect_uri={}&response_type=code&code_challenge={}&code_challenge_method=S256&state=lo",
+        url::form_urlencoded::byte_serialize(client_id.as_bytes()).collect::<String>(),
+        url::form_urlencoded::byte_serialize("http://127.0.0.1:21333/anything".as_bytes())
+            .collect::<String>(),
+        challenge
+    );
+    let (status, error_body, (location, _)) = run(&state, "GET", &authorize_url, &[], None).await;
+    assert_eq!(
+        status,
+        StatusCode::SEE_OTHER,
+        "loopback variance must be accepted; got {error_body} for {authorize_url}"
+    );
+    let location = location.expect("location");
+    assert!(
+        location.contains("/consent?authz_id="),
+        "location: {location}"
+    );
+}
