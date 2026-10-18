@@ -143,8 +143,6 @@ export function Sidebar() {
       <div className="hidden border-t border-line px-4 py-3 lg:block">
         <p className="text-[11px] leading-4 text-subtle">
           Multi-user MCP gateway
-          <br />
-          Phase 1
         </p>
       </div>
     </aside>

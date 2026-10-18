@@ -196,7 +196,7 @@ function DangerCard({ userEmail }: { userEmail?: string }) {
       <CardHeader>
         <CardTitle className="text-danger">Danger zone</CardTitle>
         <CardDescription>
-          Account deletion is not part of Phase 1. If you no longer control this
+          Account deletion is not available in this build. If you no longer control this
           address{userEmail ? ` (${userEmail})` : ""}, contact an administrator —
           deleting connections or revoking credentials is the only self-service
           removal today.
