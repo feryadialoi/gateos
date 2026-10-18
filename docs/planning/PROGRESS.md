@@ -14,10 +14,10 @@ Overall Progress: ~55%
 | Phase 2 | DONE (backend verified; real Google round-trip pending live creds) | 90% |
 | Phase 3 | DONE (backend verified live; UI pages built) | 90% |
 | Phase 4 | DONE (backend verified live against stub upstream) | 85% |
-| Phase 5 | TODO | 0% |
-| Phase 6 | TODO | 0% |
-| Phase 7 | TODO | 0% |
-| Phase 8 | TODO | 0% |
+| Phase 5 | POLISH PASS (UX flows verified by browser-driven QA; minor lint-clean pass) | 70% |
+| Phase 6 | MOSTLY DONE (auth/IP rate limits, security headers, HTTP+origin+body caps, PKCE, threat-model states marked) | 85% |
+| Phase 7 | PARTIAL (JSON logs, bounded-cardinality metrics; OTel export remaining) | 55% |
+| Phase 8 | IN_PROGRESS (Dockerfiles + compose deploy profile + deployment.md) | 70% |
 
 ## Active Tasks
 

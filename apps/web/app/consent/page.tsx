@@ -8,6 +8,7 @@
  */
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useSearchParams } from "next/navigation";
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -53,6 +54,7 @@ function ConsentBody() {
     staleTime: 0,
   });
 
+  const router = useRouter();
   const approve = useMutation({
     mutationFn: (flowId: string) => api.approveConnectedApp(flowId),
     onSuccess: (result) => {
@@ -100,7 +102,7 @@ function ConsentBody() {
         onApprove={() => approve.mutate(info.data.flow_id)}
         onDeny={() => {
           toast.error("Request declined");
-          window.location.href = "/connections";
+          router.push("/connections");
         }}
       />
     );
@@ -172,11 +174,8 @@ function RequestStep({
 }
 
 function SignInStep() {
-  const [nextUrl, setNextUrl] = React.useState("");
-  React.useEffect(() => {
-    const search = window.location.search;
-    setNextUrl(`/auth/client-app/authorize${search}`);
-  }, []);
+  const searchParams = useSearchParams();
+  const search = searchParams.toString();
   return (
     <>
       <CardHeader>
@@ -188,7 +187,7 @@ function SignInStep() {
       </CardHeader>
       <CardContent>
         <Button className="w-full">
-          <Link href={`/auth/google/login?next=${encodeURIComponent(nextUrl)}`}>
+          <Link href={`/auth/google/login?next=${encodeURIComponent(`/auth/client-app/authorize?${search}`)}`}>
             Continue with Google
           </Link>
         </Button>

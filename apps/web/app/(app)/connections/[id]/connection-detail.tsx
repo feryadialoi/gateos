@@ -25,7 +25,7 @@ import {
 import { toast } from "sonner";
 import { errorMessage, formatDateTime, relativeTime, truncate } from "@/lib/format";
 import type { CapabilitySnapshot } from "@/lib/api/types";
-import { api, ApiError } from "@/lib/api/client";
+import { api } from "@/lib/api/client";
 import {
   useCapabilities,
   useConnection,
@@ -68,8 +68,6 @@ export function ConnectionDetail() {
   const params = useParams<{ id: string }>();
   const id = params.id;
   const searchParams = useSearchParams();
-  const authorized = searchParams.get("authorized");
-  const _ = authorized;
   const connection = useConnection(id);
   const capabilities = useCapabilities(id);
 
