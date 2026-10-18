@@ -35,6 +35,16 @@ Overall Progress: ~55%
 | DEP-001 | Production Dockerfiles + compose services | Orchestrator | TODO (Phase 8) |
 | OBS-001 | OpenTelemetry export, request metrics complete | Backend | TODO (Phase 7) |
 
+## Milestone (2026-10-18): full vertical verified with a real provider AND a real client
+
+- Notion connected via provider OAuth (browser consent, encrypted tokens,
+  MCP 2026-07-28 negotiation, 65 tools imported).
+- OpenCode (coding agent) connected as an OAuth client: dynamic registration,
+  SSO consent, rotating grant, tools live in the agent's namespace
+  (`notion-972ca7__*` first tool call executed through gateway: notion-get-self).
+- Audit: `client_app.authorized`, `gateway.tool_executed{tool, via}`; grant
+  `last_used_at` tracking live.
+
 ## Blockers
 
 None blocking. Environment notes:
