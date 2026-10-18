@@ -947,10 +947,14 @@ pub struct ConnectionView {
     pub enabled: bool,
     pub slug: String,
     pub has_credential: bool,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub last_connected_at: Option<time::OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub last_test_at: Option<time::OffsetDateTime>,
     pub last_test_ok: Option<bool>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: time::OffsetDateTime,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub updated_at: time::OffsetDateTime,
 }
 

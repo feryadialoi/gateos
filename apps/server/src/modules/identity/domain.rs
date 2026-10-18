@@ -9,6 +9,7 @@ pub struct User {
     pub email: String,
     pub display_name: String,
     pub avatar_url: Option<String>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: time::OffsetDateTime,
 }
 

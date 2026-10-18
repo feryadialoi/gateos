@@ -74,9 +74,15 @@ pub struct GatewayCredential {
     pub id: Uuid,
     pub name: String,
     pub token_prefix: String,
+    /// Contract field (openapi.yaml): derived from `revoked_at IS NOT NULL`.
+    pub revoked: bool,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub expires_at: Option<time::OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub last_used_at: Option<time::OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub revoked_at: Option<time::OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: time::OffsetDateTime,
 }
 
@@ -145,7 +151,7 @@ impl GatewayCredentialService {
         let credential = sqlx::query_as::<_, GatewayCredential>(
             "INSERT INTO gateway_credentials (owner_user_id, name, token_prefix, token_hash, expires_at) \
              VALUES ($1, $2, $3, $4, $5) \
-             RETURNING id, name, token_prefix, expires_at, last_used_at, revoked_at, created_at",
+             RETURNING id, name, token_prefix, revoked_at IS NOT NULL AS revoked, expires_at, last_used_at, revoked_at, created_at",
         )
         .bind(owner_user_id)
         .bind(name)
@@ -163,7 +169,7 @@ impl GatewayCredentialService {
         owner_user_id: Uuid,
     ) -> Result<Vec<GatewayCredential>, GatewayCredentialsError> {
         let rows = sqlx::query_as::<_, GatewayCredential>(
-            "SELECT id, name, token_prefix, expires_at, last_used_at, revoked_at, created_at \
+            "SELECT id, name, token_prefix, revoked_at IS NOT NULL AS revoked, expires_at, last_used_at, revoked_at, created_at \
              FROM gateway_credentials WHERE owner_user_id = $1 ORDER BY created_at DESC",
         )
         .bind(owner_user_id)

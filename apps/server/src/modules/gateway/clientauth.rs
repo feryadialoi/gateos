@@ -19,8 +19,11 @@ const ACCESS_TTL_SECS: i64 = 30 * 24 * 3600; // 30 days
 pub struct ClientRegistration {
     pub client_name: String,
     pub redirect_uris: serde_json::Value,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: OffsetDateTime,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub last_used_at: Option<OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub revoked_at: Option<OffsetDateTime>,
 }
 
@@ -29,9 +32,13 @@ pub struct GrantView {
     pub id: Uuid,
     pub client_name: String,
     pub scopes: String,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: OffsetDateTime,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub expires_at: OffsetDateTime,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub last_used_at: Option<OffsetDateTime>,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339_opt")]
     pub revoked_at: Option<OffsetDateTime>,
 }
 
