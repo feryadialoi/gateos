@@ -17,7 +17,7 @@ Overall Progress: ~55%
 | Phase 5 | POLISH PASS (UX flows verified by browser-driven QA; minor lint-clean pass) | 70% |
 | Phase 6 | MOSTLY DONE (auth/IP rate limits, security headers, HTTP+origin+body caps, PKCE, threat-model states marked) | 85% |
 | Phase 7 | PARTIAL (JSON logs, bounded-cardinality metrics; OTel export remaining) | 55% |
-| Phase 8 | IN_PROGRESS (Dockerfiles + compose deploy profile + deployment.md) | 70% |
+| Phase 8 | DONE (multi-stage Dockerfiles verified; compose deploy glibc fix; fresh-deploy curl walkthrough green) | 100% |
 
 ## Active Tasks
 
@@ -44,6 +44,14 @@ Overall Progress: ~55%
   (`notion-972ca7__*` first tool call executed through gateway: notion-get-self).
 - Audit: `client_app.authorized`, `gateway.tool_executed{tool, via}`; grant
   `last_used_at` tracking live.
+
+## Phase 8 verification evidence (2026-10-18)
+
+- `docker build -f apps/server/Dockerfile` → exit 0 (multi-stage, cache mounts, non-root runtime)
+- `docker build -f apps/web/Dockerfile` → exit 0
+- Full deploy profile stack boots: postgres healthy + server healthz/readyz/metrics/OAuth
+  metadata + web 200 (connections, login)
+- glibc runtime mismatch (rust-slim=trixie vs debian:12) found and fixed via debian:13 runtime
 
 ## Blockers
 

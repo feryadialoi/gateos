@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/build/target \
     cargo build --release && \
     cp target/release/stein-gate-server /build/stein-gate-server
 
-FROM debian:12-slim AS runtime
+FROM debian:13-slim AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --no-create-home stein
 COPY --from=builder /build/stein-gate-server /usr/local/bin/stein-gate-server
