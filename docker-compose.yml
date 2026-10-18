@@ -1,5 +1,13 @@
-# Stein-Gate — local development infrastructure.
-# Development only: production deployment is described in docs/deployment.md.
+# Stein-Gate — local development infrastructure + optional full deployment.
+#
+# Development (databases only):
+#   docker compose up -d postgres
+#
+# Full local deployment (builds both apps):
+#   docker compose --profile deploy up -d --build
+#
+# Production notes: see docs/deployment.md (TLS termination, Google OAuth
+# origins, external secrets).
 
 services:
   postgres:
@@ -9,7 +17,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stein_gate_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-stein_gate}
     ports:
-      # 5433 on the host to avoid colliding with a locally installed PostgreSQL
+      # 15432 on the host to avoid colliding with locally installed PostgreSQL
       - "15432:5432"
     volumes:
       # postgres:18 stores data at /var/lib/postgresql/18/docker (see docker-library/postgres#37)
@@ -19,6 +27,49 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  server:
+    profiles: ["deploy"]
+    build:
+      context: .
+      dockerfile: apps/server/Dockerfile
+    environment:
+      STEIN_GATE_ENVIRONMENT: production
+      STEIN_GATE_DATABASE_URL: postgres://stein_gate:${POSTGRES_PASSWORD:-stein_gate_dev_password}@postgres:5432/stein_gate
+      STEIN_GATE_BIND_ADDR: 0.0.0.0:8080
+      STEIN_GATE_BROWSER_BASE_URL: ${STEIN_GATE_BROWSER_BASE_URL:-http://localhost:3000}
+      STEIN_GATE_PUBLIC_MCP_BASE_URL: ${STEIN_GATE_PUBLIC_MCP_BASE_URL:-http://localhost:8080}
+      STEIN_GATE_GOOGLE_CLIENT_ID: ${STEIN_GATE_GOOGLE_CLIENT_ID:?set in .env}
+      STEIN_GATE_GOOGLE_CLIENT_SECRET: ${STEIN_GATE_GOOGLE_CLIENT_SECRET:?set in .env}
+      STEIN_GATE_ENCRYPTION_KEY: ${STEIN_GATE_ENCRYPTION_KEY:?set in .env}
+      STEIN_GATE_ENCRYPTION_KEY_ID: ${STEIN_GATE_ENCRYPTION_KEY_ID:-k1}
+      STEIN_GATE_ALLOW_PRIVATE_NETWORKS: ${STEIN_GATE_ALLOW_PRIVATE_NETWORKS:-false}
+      STEIN_GATE_ALLOWED_ORIGINS: ${STEIN_GATE_ALLOWED_ORIGINS:-}
+      STEIN_GATE_LOG_LEVEL: ${STEIN_GATE_LOG_LEVEL:-info}
+      STEIN_GATE_LOG_FORMAT: ${STEIN_GATE_LOG_FORMAT:-text}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "command -v curl >/dev/null && curl -sf http://127.0.0.1:8080/healthz || true"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    profiles: ["deploy"]
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    environment:
+      NEXT_PUBLIC_API_PROXY_HOST: http://server:8080
+      NEXT_PUBLIC_USE_MOCKS: "false"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
 
 volumes:
   postgres-data:

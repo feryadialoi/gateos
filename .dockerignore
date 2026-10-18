@@ -1,0 +1,22 @@
+# keep images small and cacheable
+node_modules/
+apps/web/node_modules/
+apps/web/.next/
+apps/web/tsconfig.tsbuildinfo
+
+target/
+apps/server/target/
+
+postgres-data/
+.git/
+.idea/
+.vscode/
+.github/
+
+docs/
+*.local
+.env
+.env.*
+README.md
+PLAN.md
+Makefile

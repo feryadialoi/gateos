@@ -13,15 +13,16 @@ Method: STRIDE-lite per trust boundary. Upstream MCP content is **untrusted data
 
 ## Boundary 1: MCP client ↔ gateway `/mcp`
 
-| Threat | Scenario | Mitigation | Residual risk |
-|---|---|---|---|
-| Credential theft (S) | brute-force / enumeration of `sg_` tokens | 256-bit CSPRNG tokens; SHA-256 verifier lookup; rate limit 60/min; generic 401 | negligible |
-| Spoofed session (S) | replaying `Mcp-Session-Id` without token | session registry binds sid→user; **every** POST requires bearer auth; sid is 128-bit random; sid alone grants nothing | none |
-| Tampering (T) | altered JSON-RPC bodies | TLS termination external; body cap 1 MiB; strict parsing; ids are strings only | standard |
-| Resource exhaustion (R) | unbounded sessions/streams | caps: 1024 sessions, TTL 24h cleanup, no GET/SSE stream (405), per-token rate limit, semaphore on upstream calls | DoS by traffic volume (out of scope: edge protection) |
-| Info disclosure (I) | error details leaking internals | generic error codes; never echo args/tokens/stacks | — |
-| Repudiation (R) | denied tool executions | `gateway.tool_executed` audit events with connection + tool name | — |
-| Elevation (E) | one user executing another's tools | namespace → connection → owner check before every call; cross-tenant tests | none (covered by tests) |
+| Threat | Scenario | Mitigation | Residual risk | State |
+|---|---|---|---|---|
+| Credential theft (S) | brute-force / enumeration of `sg_`/`sgm_` tokens | 256-bit CSPRNG; SHA-256 verifier lookup; rate limit 60/min per credential; generic 401 + RFC 6750 challenge | negligible | implemented |
+| Spoofed session (S) | replaying `Mcp-Session-Id` without token | session registry binds sid→user; **every** POST requires credential; sid is 128-bit random | none | implemented + tests |
+| Tampering (T) | altered JSON-RPC bodies | TLS external; body cap 1 MiB; strict parsing | standard | implemented |
+| Resource exhaustion (R) | unbounded sessions/streams | caps: 1024 sessions (24h TTL), no GET/SSE stream (405), per-token rate limit, upstream semaphore | traffic-volume DoS (edge scope) | implemented |
+| Info disclosure (I) | error details leaking internals | generic codes; never echo args/tokens/stacks | — | implemented |
+| Repudiation (R) | denied tool executions | `gateway.tool_executed{tool, via}` audit with caller attribution | — | implemented |
+| Elevation (E) | one user executing another's tools | namespace → connection → owner check before every call; cross-tenant tests | none | implemented + tests |
+| Agent grant abuse (S) | stolen/leaked agent token | rotating refresh (old dies), instant revocation via Connected apps, last_used tracking | window until rotation | implemented + tests |
 
 ## Boundary 2: Browser ↔ management API
 

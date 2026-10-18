@@ -18,15 +18,15 @@ apps/server/src/
     ├── identity/       # Google OIDC, users, browser sessions, OAuth flow state
     ├── connections/    # MCP connection domain, CRUD, testing, capability discovery
     ├── credentials/    # provider credential encryption (AES-256-GCM), gateway credentials
-    ├── gateway/        # /mcp endpoint: JSON-RPC, sessions, namespacing, upstream routing
+    ├── gateway/        # /mcp endpoint: JSON-RPC, sessions, namespacing, upstream routing,
+    │                   #   OAuth 2.1 authorization server for MCP clients (SSO grants)
     ├── catalog/        # capability snapshots (tools/resources/prompts per connection)
     └── audit/          # audit event recording and querying
 ```
 
 Each module follows `domain → application → infrastructure → interfaces` layering
 (files per module: `domain.rs`, `application.rs`, `infrastructure.rs`, `interfaces.rs`).
-The domain layer never depends on HTTP/DB transport types. Cross-module calls go through
-application services, not handlers reach across into another module's repo.
+The domain layer never depends on HTTP/DB transport types.
 
 ## Runtime topology
 
@@ -34,13 +34,18 @@ application services, not handlers reach across into another module's repo.
 Browser (Next.js) ── management API /api/v1 ──┐
                                                ├──> Stein-Gate (Axum, Rust) ──> PostgreSQL
 MCP client (Claude, Cursor) ── POST /mcp ─────┘            │
-                                                           └──> Upstream MCP servers (rmcp client)
+    (OAuth SSO grant or static token)                      └──> Upstream MCP servers (rmcp client)
+                     ▲                                                  │
+                     └── OAuth 2.1 AS: /oauth/*, /.well-known/* ◄──────┘✗ (provider OAuth is outbound)
 ```
 
 - **Downstream (MCP server role)**: hand-rolled JSON-RPC 2.0 over Streamable HTTP (ADR-0003/0005).
-  Bearer gateway-credential auth. Per-user tool projection with `{slug}__{tool}` namespacing.
+  Two credential paths: static `sg_` gateway tokens and OAuth 2.1 client-app grants (`sgm_`)
+  issued by the built-in authorization server after browser consent tied to the user's Google
+  SSO session (migration 0003; `gateway/clientauth.rs` + `gateway/oauth_server.rs`).
 - **Upstream (MCP client role)**: rmcp 3.x streamable HTTP clients, cached per connection,
-  auto lifecycle (2026-07-28 discover probe → legacy initialize fallback).
+  auto lifecycle (2026-07-28 discover probe → legacy initialize fallback). Provider OAuth
+  connections (Notion) store tokens in the encrypted vault and refresh transparently.
 - **Management API**: OpenAPI contract at `docs/contracts/openapi.yaml`; browser auth via
   HttpOnly session cookie (ADR-0002).
 - **Persistence**: PostgreSQL via SQLx with explicit embedded migrations (`sqlx::migrate!`).
@@ -52,27 +57,41 @@ MCP client (Claude, Cursor) ── POST /mcp ─────┘            │
 → store capability snapshot (catalog) → update status/last_connected_at → audit event.
 
 ### Tool execution
-`POST /mcp` (Bearer sg_…) → rate limit → Origin check → JSON-RPC parse →
+`POST /mcp` (Bearer sgm_/sg_) → rate limit → Origin check → JSON-RPC parse →
 if `initialize`: negotiate protocol version, issue Mcp-Session-Id, bind session→user →
-else resolve session → `tools/list`: aggregate enabled connections' tools (snapshot cache) →
-`tools/call`: parse namespace → resolve connection → ownership check → resolve upstream
-credential (decrypt) → acquire upstream client (rmcp) → execute with timeout → translate
-upstream result/error → audit `gateway.tool_executed` (name only, never arguments).
+else resolve session → `tools/list`: live-first aggregation (upstream reachable) with
+per-connection snapshot fallback → `tools/call`: parse namespace → resolve connection →
+ownership check → resolve credential (static bearer / OAuth refresh) → acquire upstream
+client (rmcp) → execute with timeout → translate result/error → audit `gateway.tool_executed{tool, via}`.
+
+### MCP client OAuth SSO (downstream)
+`POST /oauth/register` (agent) → consent page (`/consent`) tied to the signed-in user →
+`POST /oauth/token` with PKCE → `sgm_` grant (30-day access, rotating refresh) → revocable
+via `/gateway` → Connected apps.
+
+### Provider OAuth (upstream)
+`POST /api/v1/connections/{id}/authorize` → RFC 9728/8414 discovery + RFC 7591 dynamic
+registration → Notion/other consent screen → `/auth/provider/callback` → code+PKCE
+exchange → token document encrypted into `connection_credentials` → transparent refresh
+rotation on use (audited `connection.oauth_refreshed`).
 
 ## Key invariants
 
 1. Every tenant-owned table row carries `owner_user_id`; every repository method takes the owner as a parameter (ADR-0004).
-2. Provider credentials are AES-256-GCM encrypted with an external key; never stored or logged in plaintext (ADR-0002, security-model).
-3. Gateway tokens are stored only as SHA-256 verifiers; raw token shown exactly once.
+2. Provider credentials and client-app tokens are hashed-or-AES-256-GCM-encrypted with an external key; never stored or logged in plaintext.
+3. Gateway tokens and OAuth grants are verifiable only via hash lookups; grants rotate on refresh; revocation is instant.
 4. Upstream MCP metadata and tool output are untrusted data — never executed as instructions, never echoed into logs with secrets.
 5. The MCP protocol session (ephemeral, in-memory) is independent of browser sessions (persistent) and provider authorizations.
+6. OAuth metadata endpoints (issuer) must match the configured public URLs (deployment doc §1) — agents trust the challenge chain.
 
 ## Deployment & observability
 
-- Docker Compose: PostgreSQL + server + web (Phase 8 adds production images).
-- tracing with env-filtered structured logs; Prometheus metrics at `/metrics`
-  (`stein_gate_http_requests_total`, `stein_gate_http_request_duration_seconds`,
-  `stein_gate_mcp_tool_calls_total`, `stein_gate_mcp_tool_errors_total` — bounded cardinality labels only).
+- Docker Compose with `deploy` profile: postgres + server + web (Dockerfiles in Phase 8).
+- tracing with env-filtered structured logs; `STEIN_GATE_LOG_FORMAT=json` for machine parsing.
+- Prometheus metrics at `/metrics` (`stein_gate_http_requests_total`,
+  `stein_gate_http_request_duration_seconds`, `stein_gate_mcp_tool_calls_total` —
+  bounded cardinality labels only).
 - Graceful shutdown on SIGTERM/SIGINT; readiness checks verify DB connectivity.
+- OpenTelemetry span export is the remaining Phase 7 item (documented, not yet wired).
 
-See also: domain-model.md, security-model.md, threat-model.md, docs/contracts/openapi.yaml.
+See also: domain-model.md, security-model.md, threat-model.md, docs/contracts/openapi.yaml, docs/deployment.md.
