@@ -1,6 +1,7 @@
 //! Identity HTTP interfaces: auth routes, /api/v1/me, and the authentication
 //! extractor used by every protected route across modules.
 
+use crate::platform::peer_ip::PeerIp;
 use axum::extract::{FromRequestParts, Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::{Json, http::request::Parts};
@@ -73,8 +74,12 @@ pub struct StartLoginQuery {
 /// GET /auth/google/login — creates the flow and redirects to Google.
 pub async fn start_google_login(
     State(state): State<AppState>,
+    peer: PeerIp,
     Query(q): Query<StartLoginQuery>,
 ) -> Result<Response, ApiError> {
+    if !state.auth_limiter.check(&peer.0.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
     let svc = &state.identity;
     let PendingLogin {
         flow_cookie,
@@ -106,9 +111,14 @@ pub struct CallbackQuery {
 /// redirects to the dashboard.
 pub async fn google_callback(
     State(state): State<AppState>,
+    peer: PeerIp,
     Query(q): Query<CallbackQuery>,
     parts_headers: axum::http::HeaderMap,
 ) -> Response {
+    if !state.auth_limiter.check(&peer.0.to_string()) {
+        return Redirect::to(state.identity.failure_redirect("rate_limited").as_str())
+            .into_response();
+    }
     let flow_cookie = parts_headers
         .get(axum::http::header::COOKIE)
         .and_then(|v| v.to_str().ok())

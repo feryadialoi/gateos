@@ -36,6 +36,7 @@ pub struct Config {
     pub google: GoogleConfig,
     pub encryption: EncryptionConfig,
     pub log_level: String,
+    pub log_format: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -125,6 +126,7 @@ impl Config {
         };
 
         let log_level = env_var("LOG_LEVEL").unwrap_or_else(|| "info".into());
+        let log_format = env_var("LOG_FORMAT").unwrap_or_else(|| "text".into());
 
         if let Environment::Production = environment {
             if google.client_id.is_none() {
@@ -155,6 +157,7 @@ impl Config {
             google,
             encryption,
             log_level,
+            log_format,
         })
     }
 

@@ -91,6 +91,7 @@ pub async fn app_state(database_url: &str) -> AppState {
             google: GoogleConfig::default(),
             encryption: env_encryption.clone(),
             log_level: "warn".into(),
+            log_format: "text".into(),
         }),
         pool,
         metrics: Arc::new(stein_gate_server::platform::Metrics::new()),
@@ -98,6 +99,9 @@ pub async fn app_state(database_url: &str) -> AppState {
         gateway_credentials,
         connections,
         core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
+        auth_limiter: Arc::new(
+            stein_gate_server::platform::ratelimit::RateLimiter::per_minute(1000),
+        ),
     }
 }
 

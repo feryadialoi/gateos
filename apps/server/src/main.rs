@@ -16,7 +16,7 @@ async fn main() {
         }
     };
 
-    platform::telemetry::init(&cfg.log_level);
+    platform::telemetry::init(&cfg.log_level, &cfg.log_format);
     tracing::info!(
         environment = cfg.environment.as_str(),
         "starting stein-gate"
@@ -103,6 +103,7 @@ async fn main() {
         gateway_credentials,
         connections,
         core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
+        auth_limiter: Arc::new(platform::ratelimit::RateLimiter::per_minute(30)),
     };
 
     let app = bootstrap::build_router(state.clone());
@@ -117,7 +118,10 @@ async fn main() {
     };
     tracing::info!(%bind_addr, "http server listening");
 
-    let server = axum::serve(listener, app);
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    );
     if let Err(e) = server.with_graceful_shutdown(shutdown_signal()).await {
         tracing::error!(error = %e, "http server error");
         std::process::exit(1);

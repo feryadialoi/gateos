@@ -20,4 +20,6 @@ pub struct AppState {
     pub connections: Arc<crate::modules::connections::application::ConnectionsService>,
     /// Gateway runtime (sessions, rate limiting) for /mcp.
     pub core: Arc<crate::modules::gateway::GatewayCore>,
+    /// Per-IP limiter guarding the auth/registration endpoints.
+    pub auth_limiter: Arc<crate::platform::ratelimit::RateLimiter>,
 }
