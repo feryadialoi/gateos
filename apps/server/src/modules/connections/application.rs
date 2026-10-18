@@ -569,6 +569,18 @@ impl ConnectionsService {
         )
         .await;
 
+        // Auto-import capabilities right after authorization: a provider
+        // connection should show its tools the moment consent finishes, not
+        // require a manual "Refresh capabilities". Best-effort — authorization
+        // already succeeded, discovery failure must not fail the callback.
+        if let Err(e) = self.refresh(flow.user_id, flow.connection_id).await {
+            tracing::warn!(
+                connection_id = %flow.connection_id,
+                error = %e,
+                "post-authorization capability discovery failed; user can retry from the connection page"
+            );
+        }
+
         Ok(flow.connection_id)
     }
 

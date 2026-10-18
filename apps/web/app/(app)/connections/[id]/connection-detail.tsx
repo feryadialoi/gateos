@@ -75,9 +75,28 @@ export function ConnectionDetail() {
   const authorizedFlag = searchParams.get("authorized");
   React.useEffect(() => {
     if (authorizedFlag === "1") {
-      toast.success("Provider authorized — refresh capabilities to import tools.");
+      toast.success("Provider connected — tools are being imported.");
     }
   }, [authorizedFlag]);
+
+  // Auto-discovery: a connection without a captured snapshot (fresh create or
+  // failed post-authorization import) runs the handshake once on first visit.
+  // Once-only per page mount — failures fall back to the manual button.
+  const autoImportedFor = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (autoImportedFor.current === id) return;
+    if (
+      connection.data &&
+      capabilities.data &&
+      connection.data.enabled &&
+      !capabilities.data.captured_at
+    ) {
+      autoImportedFor.current = id;
+      void refresh.mutateAsync(connection.data.id).catch(() => {
+        autoImportedFor.current = null;
+      });
+    }
+  }, [id, connection.data, capabilities.data]);
   const { enable, disable, remove, test, refresh } = useConnectionMutations(id);
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
