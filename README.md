@@ -1,4 +1,4 @@
-# GateOS — README
+# GateOS
 
 GateOS is a multi-user, secure MCP (Model Context Protocol) gateway and management platform.
 Sign in with Google, register your own upstream MCP servers (Notion, GitHub, custom), and consume
