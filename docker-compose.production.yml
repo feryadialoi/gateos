@@ -47,6 +47,7 @@ services:
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_PROXY_HOST: http://server:8080
+      NEXT_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:?set in .env}
       NEXT_PUBLIC_USE_MOCKS: "false"
     ports:
       - "3000:3000"

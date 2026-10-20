@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { ArrowUpRight, ShieldCheck } from "lucide-react";
 import { Wordmark } from "@/components/layout/wordmark";
 import { LinkButton } from "@/components/ui/button";
@@ -92,7 +93,9 @@ export default function LandingPage() {
               </div>
             </div>
 
-            <GatewayPanel />
+            <Suspense fallback={null}>
+              <GatewayPanel />
+            </Suspense>
           </div>
         </section>
 
@@ -222,18 +225,22 @@ export default function LandingPage() {
 type Tone = "p" | "k" | "a";
 type Token = [Tone, string];
 
-const jsonLines: Token[][] = [
-  [["p", "{"]],
-  [["p", '  "'], ["k", "mcpServers"], ["p", '": {']],
-  [["p", '    "'], ["k", "gateos"], ["p", '": {']],
-  [["p", '      "'], ["k", "url"], ["p", '": '], ["a", '"http://localhost:8180/mcp"'], ["p", ","]],
-  [["p", '      "'], ["k", "headers"], ["p", '": {']],
-  [["p", '        "'], ["k", "Authorization"], ["p", '": '], ["a", '"Bearer go_••••••••"']],
-  [["p", "      }"]],
-  [["p", "    }"]],
-  [["p", "  }"]],
-  [["p", "}"]],
-];
+function snippetLines(): Token[][] {
+  const mcpBaseUrl =
+    process.env.NEXT_PUBLIC_MCP_BASE_URL ?? "http://localhost:8180";
+  return [
+    [["p", "{"]],
+    [["p", '  "'], ["k", "mcpServers"], ["p", '": {']],
+    [["p", '    "'], ["k", "gateos"], ["p", '": {']],
+    [["p", '      "'], ["k", "url"], ["p", '": '], ["a", `"${mcpBaseUrl}/mcp"`], ["p", ","]],
+    [["p", '      "'], ["k", "headers"], ["p", '": {']],
+    [["p", '        "'], ["k", "Authorization"], ["p", '": '], ["a", '"Bearer go_••••••••"']],
+    [["p", "      }"]],
+    [["p", "    }"]],
+    [["p", "  }"]],
+    [["p", "}"]],
+  ];
+}
 
 const toneClass: Record<Tone, string> = {
   p: "text-subtle",
@@ -241,7 +248,10 @@ const toneClass: Record<Tone, string> = {
   a: "text-accent",
 };
 
-function GatewayPanel() {
+async function GatewayPanel() {
+  // Request-time read: keeps the prerendered shell free of a baked URL.
+  await cookies();
+  const jsonLines = snippetLines();
   return (
     <div
       className="gate-rise overflow-hidden rounded-xl border border-line bg-surface"
