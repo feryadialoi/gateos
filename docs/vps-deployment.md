@@ -72,6 +72,16 @@ Google Cloud Console → APIs & Services → Credentials → OAuth client
 `https://gateos.feryadi.dev/auth/google/callback` → put ID + secret in
 `/opt/gateos/.env`.
 
+## About the database (no manual step)
+
+None needed. The `postgres:18-alpine` container creates the user `gateos` and
+database `gateos` on first boot from `.env` (`POSTGRES_USER`/`POSTGRES_DB`
+default to `gateos`; password = the generated `POSTGRES_PASSWORD`). The server
+reaches it on the internal docker network at `postgres:5432` via
+`GATEOS_DATABASE_URL`; there is no public DB port. All tables are created by
+boot-time migrations; data lives in the `postgres-data` volume across
+redeploys. Backup = plain `pg_dump` of that container.
+
 ## Step 6 - DNS + nginx + TLS
 
 **DNS**: A record `gateos` → `$VPS_IP`; check: `dig +short gateos.feryadi.dev`.
