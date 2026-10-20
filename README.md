@@ -18,10 +18,13 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
 - `apps/server` — Rust backend (Axum 0.8, SQLx, PostgreSQL, rmcp 3.x; modular monolith)
 - `apps/web` — Next.js 16 + Tailwind v4 frontend (contract-typed API client)
 - `docs/` — architecture (overview, domain model, security model, threat model), ADRs 0001–0007,
-  OpenAPI contract (`docs/contracts/openapi.yaml`), research notes, planning trackers
+  OpenAPI contract (`docs/contracts/openapi.yaml`), deployment guide (`docs/deployment.md`),
+  development guide (`docs/development.md`), progress/handoff docs (`docs/progress/`),
+  research notes, planning trackers
 - `scripts/dev-upstream-mcp.py` — controlled upstream MCP server for development and tests
 - `scripts/test-virtual-upstream.py` — scenario upstream (duplicate names, schema drift, hostile
   metadata, slow calls) for virtual-server tests
+- `e2e/` — Playwright end-to-end suite (gateway lifecycle + virtual servers)
 
 ## Quick start (local development)
 
@@ -37,6 +40,9 @@ make backend              # serves http://127.0.0.1:8180 (migrations run at boot
 
 # 3) Frontend
 cd apps/web && npm install && npm run dev  # http://localhost:4300 (proxies /api/v1 + /auth to :8180)
+
+# Optional: full stack via Docker (server + web + postgres)
+docker compose --profile deploy up -d --build
 ```
 
 Google SSO: set `GATEOS_GOOGLE_CLIENT_ID` / `GATEOS_GOOGLE_CLIENT_SECRET` (authorized
@@ -88,6 +94,8 @@ more connections. Each server gets an opaque endpoint id and its own scoped cred
 Backend: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`
 (integration tests need `GATEOS_TEST_DATABASE_URL`; see `docs/development.md`).
 Frontend: `npm run typecheck && npm run lint && npm run build`.
+E2E: `cd e2e && npm install && npx playwright install chromium && npx playwright test`
+(needs the stack running; see `e2e/README.md`).
 
 ## Security summary
 
