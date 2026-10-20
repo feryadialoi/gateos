@@ -37,6 +37,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { BrandIcon, brandIconFor } from "@/components/ui/brand-icon";
 import { EmptyState } from "@/components/ui/empty-state";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -108,7 +109,7 @@ export function ConnectionsPage() {
                   className="group flex min-w-0 flex-1 items-start gap-3 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised">
-                    <Network className="size-4 text-subtle" aria-hidden />
+                    <ConnectionAvatar url={conn.server_url} />
                   </div>
                   <div className="min-w-0">
                     <p className="flex items-center gap-2 text-sm font-medium">
@@ -164,6 +165,14 @@ export function ConnectionsPage() {
       />
     </div>
   );
+}
+
+function ConnectionAvatar({ url }: { url: string }) {
+  const brand = brandIconFor(url);
+  if (brand) {
+    return <BrandIcon icon={brand} className="size-4 text-subtle" aria-hidden />;
+  }
+  return <Network className="size-4 text-subtle" aria-hidden />;
 }
 
 function StatusBadge({
