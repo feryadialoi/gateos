@@ -7,7 +7,7 @@ info:
     session cookie issued by the Google OIDC flow. The MCP protocol endpoint /mcp
     is described separately (Bearer gateway credentials, MCP JSON-RPC).
 servers:
-  - url: http://localhost:8080
+  - url: http://127.0.0.1:8180
 tags:
   - name: auth
   - name: users

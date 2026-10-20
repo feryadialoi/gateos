@@ -66,4 +66,4 @@ jobs:
             git pull origin main
             SHA="$SHA" docker compose -f docker-compose.production.yml pull
             SHA="$SHA" docker compose -f docker-compose.production.yml up -d --remove-orphans
-            curl -fsS http://127.0.0.1:8080/healthz
+            curl -fsS http://127.0.0.1:8180/healthz
