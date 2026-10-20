@@ -1,4 +1,4 @@
-# Stein-Gate — Master Plan
+# GateOS — Master Plan
 
 Status summary and phase plan. Track execution in PROGRESS.md / TASKS.md; decisions in DECISIONS.md and docs/adr/.
 

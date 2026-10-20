@@ -1,7 +1,7 @@
-# Stein-Gate E2E suite (PLAN §18)
+# GateOS E2E suite (PLAN §18)
 
-Playwright end-to-end tests against the running stack (web at http://localhost:3000,
-server at http://localhost:8080). No webServer hook — start the stack yourself.
+Playwright end-to-end tests against the running stack (web at http://localhost:4300,
+server at http://localhost:8180). No webServer hook — start the stack yourself.
 
 ## Run
 
@@ -15,9 +15,9 @@ npx playwright test
 ## Authentication
 
 Real sign-in is Google OIDC and cannot be automated. Tests authenticate API
-calls by injecting the `sg_session` cookie. Token source, in priority order:
+calls by injecting the `go_session` cookie. Token source, in priority order:
 
-- env `STEIN_GATE_E2E_SESSION_TOKEN`
+- env `GATEOS_E2E_SESSION_TOKEN`
 - file `/tmp/smoke_session_token` (smoke-test user feryadialoi@gmail.com)
 
 With neither token, or when web is unreachable, tests SKIP with a clear
@@ -33,7 +33,7 @@ Google sign-in screen.
 | 3 | Validates connection | lifecycle.spec.ts (bogus URL must fail validation) |
 | 4 | Views discovered tools | lifecycle.spec.ts (GET /api/v1/tools) |
 | 5 | Creates gateway credential | lifecycle.spec.ts |
-| 6 | MCP client connects | lifecycle.spec.ts (POST :8080/mcp initialize) |
+| 6 | MCP client connects | lifecycle.spec.ts (POST :8180/mcp initialize) |
 | 7 | MCP client executes authorized tool | lifecycle.spec.ts (tools/list + tools/call) |
 | 8 | User revokes credential | lifecycle.spec.ts (DELETE) |
 | 9 | Revoked credential is rejected | lifecycle.spec.ts (initialize → 401) |

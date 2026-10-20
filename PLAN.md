@@ -1,11 +1,11 @@
-# STEIN-GATE — AI Coding Agent Master Instructions
+# GATEOS — AI Coding Agent Master Instructions
 
 ## Project Overview
 
 You are the Principal Software Architect, Technical Lead, and AI Development
-Orchestrator responsible for designing and implementing **Stein-Gate**.
+Orchestrator responsible for designing and implementing **GateOS**.
 
-Stein-Gate is a multi-user, secure, extensible MCP (Model Context Protocol)
+GateOS is a multi-user, secure, extensible MCP (Model Context Protocol)
 Gateway and Management Platform.
 
 The platform enables users to:
@@ -29,7 +29,7 @@ Example:
 - Bob connects his GitHub MCP server.
 - Alice must not access Bob's GitHub connection.
 - Bob must not access Alice's Notion connection.
-- Both users access Stein-Gate through their own authenticated MCP clients.
+- Both users access GateOS through their own authenticated MCP clients.
 
 MCP connections must persist independently of browser sessions.
 
@@ -454,7 +454,7 @@ Provider authorization must have an independent lifecycle.
 
 # 5. MCP GATEWAY DESIGN
 
-Stein-Gate must act as both:
+GateOS must act as both:
 
 1. An MCP server toward downstream AI clients.
 2. An MCP client toward upstream MCP providers.
@@ -465,7 +465,7 @@ Conceptually:
 AI Client
     |
     v
-Stein-Gate MCP Endpoint
+GateOS MCP Endpoint
     |
     v
 Gateway Authentication
@@ -1249,7 +1249,7 @@ They do not override security requirements or verified documentation.
 Proposed monorepo:
 
 ```text
-stein-gate/
+gateos/
 ├── AGENTS.md
 ├── README.md
 ├── .env.example
@@ -1559,15 +1559,15 @@ Implement:
 Suggested metrics:
 
 ```text
-stein_gate_http_requests_total
-stein_gate_http_request_duration_seconds
+gateos_http_requests_total
+gateos_http_request_duration_seconds
 
-stein_gate_mcp_tool_calls_total
-stein_gate_mcp_tool_duration_seconds
-stein_gate_mcp_tool_errors_total
+gateos_mcp_tool_calls_total
+gateos_mcp_tool_duration_seconds
+gateos_mcp_tool_errors_total
 
-stein_gate_mcp_connections_active
-stein_gate_mcp_upstream_requests_total
+gateos_mcp_connections_active
+gateos_mcp_upstream_requests_total
 ```
 
 Use bounded-cardinality labels.
@@ -1619,7 +1619,7 @@ docs/planning/PROGRESS.md
 Example:
 
 ```markdown
-# Stein-Gate Development Progress
+# GateOS Development Progress
 
 ## Overall Status
 
@@ -1973,7 +1973,7 @@ Jev research, or reasonable engineering judgment.
 
 At the end of each meaningful execution cycle, report:
 
-## Stein-Gate Development Report
+## GateOS Development Report
 
 ### Current Phase
 Phase number and name.
@@ -2005,7 +2005,7 @@ Keep the report concise but technically meaningful.
 
 # 24. DEFINITION OF DONE
 
-Stein-Gate MVP is complete when:
+GateOS MVP is complete when:
 
 - Google SSO works.
 - Users have persistent identities.
@@ -2032,7 +2032,7 @@ Do not declare MVP completion before these criteria are satisfied.
 
 # FINAL DIRECTIVE
 
-Build Stein-Gate as a secure, production-oriented,
+Build GateOS as a secure, production-oriented,
 multi-user MCP gateway and management platform.
 
 Prioritize:

@@ -8,6 +8,7 @@ import {
   Cable,
   Compass,
   Gauge,
+  Layers,
   Network,
   Plus,
   ScrollText,
@@ -35,6 +36,7 @@ const nav: NavItem[] = [
     items: [{ label: "Add connection", href: "/connections/new", icon: Plus }],
   },
   { label: "Gateway", href: "/gateway", icon: Cable },
+  { label: "Virtual servers", href: "/virtual-servers", icon: Layers },
   { label: "Explorer", href: "/explorer", icon: Compass },
   { label: "Activity", href: "/activity", icon: ScrollText },
   { label: "Settings", href: "/settings", icon: Settings },
@@ -56,7 +58,7 @@ export function Sidebar() {
         <Link
           href="/dashboard"
           className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          aria-label="Stein-Gate home"
+          aria-label="GateOS home"
         >
           <GateMark className="size-5 text-fg lg:hidden" />
           <Wordmark size="sm" className="hidden lg:inline-flex" />

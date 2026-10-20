@@ -22,12 +22,32 @@ async fn readyz(axum::extract::State(state): axum::extract::State<AppState>) -> 
 }
 
 async fn metrics_endpoint(axum::extract::State(state): axum::extract::State<AppState>) -> Response {
+    // DB-backed gauges are rendered at scrape time (no ids/labels: counts only).
+    // Omit them on query failure rather than reporting a misleading zero.
+    let mut body = state.metrics.render();
+    if let Ok(active) =
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM virtual_servers WHERE status = 'active'")
+            .fetch_one(&state.pool)
+            .await
+    {
+        body.push_str("# TYPE gateos_virtual_servers_active gauge\n");
+        body.push_str(&format!("gateos_virtual_servers_active {active}\n"));
+    }
+    if let Ok(stale) = sqlx::query_scalar::<_, i64>(
+        "SELECT count(*) FROM virtual_server_mappings WHERE stale_reason IS NOT NULL",
+    )
+    .fetch_one(&state.pool)
+    .await
+    {
+        body.push_str("# TYPE gateos_virtual_stale_mappings gauge\n");
+        body.push_str(&format!("gateos_virtual_stale_mappings {stale}\n"));
+    }
     (
         [(
             header::CONTENT_TYPE,
             "text/plain; version=0.0.4; charset=utf-8",
         )],
-        state.metrics.render(),
+        body,
     )
         .into_response()
 }
@@ -68,6 +88,7 @@ pub fn build_router(state: AppState) -> Router {
         .merge(crate::modules::audit::interfaces::routes())
         .merge(crate::modules::connections::interfaces::routes())
         .merge(crate::modules::credentials::interfaces::routes())
+        .merge(crate::modules::servers::interfaces::routes())
         .merge(crate::modules::gateway::interfaces::routes())
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))

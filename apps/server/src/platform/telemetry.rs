@@ -6,7 +6,7 @@
 //! authorization headers, session ids, or tool arguments (PLAN §7.1/§15); spans
 //! carry bounded attributes only (route, method, status class, tool namespace).
 //!
-//! OTLP is enabled exclusively when `STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT` is
+//! OTLP is enabled exclusively when `GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT` is
 //! set (e.g. `http://localhost:4317`). When unset, no exporter is built, no
 //! background exporter task runs, and behavior is identical to the previous
 //! subscriber-only setup. Protocol: OTLP/gRPC via tonic (ADR-0006).
@@ -17,7 +17,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, fmt};
 
 /// Environment variable that gates OTLP trace export.
-pub const OTLP_ENDPOINT_ENV: &str = "STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT";
+pub const OTLP_ENDPOINT_ENV: &str = "GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT";
 
 /// Keeps the tracer provider alive for the process lifetime and flushes
 /// buffered spans on shutdown.
@@ -59,7 +59,7 @@ pub fn init(log_level: &str, log_format: &str) -> TelemetryGuard {
     let registry = tracing_subscriber::registry().with(filter);
     if let Some(provider) = otlp_provider() {
         let otel_layer = tracing_opentelemetry::layer().with_tracer(
-            opentelemetry::trace::TracerProvider::tracer(&provider, "stein-gate-server"),
+            opentelemetry::trace::TracerProvider::tracer(&provider, "gateos-server"),
         );
         if json_format {
             registry
@@ -141,7 +141,7 @@ fn otlp_provider() -> Option<opentelemetry_sdk::trace::SdkTracerProvider> {
         .with_batch_exporter(exporter)
         .with_resource(
             opentelemetry_sdk::Resource::builder_empty()
-                .with_service_name("stein-gate")
+                .with_service_name("gateos")
                 .build(),
         )
         .build();

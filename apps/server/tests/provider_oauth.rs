@@ -34,11 +34,11 @@ async fn spawn_oauth_stub() -> bool {
 
 /// Runs an in-process request against the full router.
 async fn run_request(
-    state: &stein_gate_server::app_state::AppState,
+    state: &gateos_server::app_state::AppState,
     method: &str,
     uri: &str,
 ) -> (StatusCode, serde_json::Value, Option<String>) {
-    let app = stein_gate_server::bootstrap::build_router(state.clone());
+    let app = gateos_server::bootstrap::build_router(state.clone());
     let request = Request::builder()
         .method(method)
         .uri(uri)
@@ -65,7 +65,7 @@ async fn run_request(
 #[tokio::test]
 async fn provider_oauth_full_loop_with_stub() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
         return;
     };
     let _stub = spawn_oauth_stub().await;

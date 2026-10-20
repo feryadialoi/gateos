@@ -36,11 +36,11 @@ async fn spawn_stub() -> bool {
 }
 
 async fn post_mcp(
-    state: &stein_gate_server::app_state::AppState,
+    state: &gateos_server::app_state::AppState,
     headers: &[(&str, &str)],
     body: &str,
 ) -> (StatusCode, serde_json::Value, Option<String>) {
-    let app = stein_gate_server::bootstrap::build_router(state.clone());
+    let app = gateos_server::bootstrap::build_router(state.clone());
     let mut builder = Request::builder().method("POST").uri("/mcp");
     for (name, value) in headers {
         builder = builder.header(*name, *value);
@@ -67,7 +67,7 @@ async fn post_mcp(
 #[tokio::test]
 async fn gateway_end_to_end_with_stub_upstream() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
         return;
     };
     let _stub_started = spawn_stub().await;
@@ -190,7 +190,7 @@ async fn gateway_end_to_end_with_stub_upstream() {
 #[tokio::test]
 async fn alice_cannot_call_bobs_tools_through_the_gateway() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;

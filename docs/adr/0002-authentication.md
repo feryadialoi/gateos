@@ -28,8 +28,8 @@ Browser users sign in with Google SSO. Separately, MCP clients (Claude, Cursor, 
 
 ## Decision
 - Browser: Google OIDC authorization code flow with state + PKCE + nonce; ID token fully validated; user + `external_identities(provider='google', subject)` upserted; opaque 256-bit session token in an HttpOnly cookie, SHA-256 hash stored in `browser_sessions` with `expires_at` and `revoked_at`.
-- Gateway: per-user credentials `sg_<43 base64url chars>` (256-bit entropy), stored as SHA-256 hex hash + display prefix; revocation and optional expiry.
-- Cookie names: `sg_session` (browser), `sg_oauth` (flow state reference).
+- Gateway: per-user credentials `go_<43 base64url chars>` (256-bit entropy), stored as SHA-256 hex hash + display prefix; revocation and optional expiry.
+- Cookie names: `go_session` (browser), `go_oauth` (flow state reference).
 
 ## Consequences
 - Logout = delete/flag session row + clear cookie. "Sign out everywhere" deletes all of a user's sessions.

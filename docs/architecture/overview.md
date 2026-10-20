@@ -1,6 +1,6 @@
-# Stein-Gate — Architecture Overview
+# GateOS — Architecture Overview
 
-## What Stein-Gate is
+## What GateOS is
 
 A multi-user, secure MCP gateway and management platform. Users sign in with Google SSO,
 register their own upstream MCP servers (Notion, GitHub, custom), and consume their
@@ -20,6 +20,7 @@ apps/server/src/
     ├── credentials/    # provider credential encryption (AES-256-GCM), gateway credentials
     ├── gateway/        # /mcp endpoint: JSON-RPC, sessions, namespacing, upstream routing,
     │                   #   OAuth 2.1 authorization server for MCP clients (SSO grants)
+    ├── servers/        # virtual MCP servers: curated capability projections + scoped credentials (ADR-0007)
     ├── catalog/        # capability snapshots (tools/resources/prompts per connection)
     └── audit/          # audit event recording and querying
 ```
@@ -32,7 +33,7 @@ The domain layer never depends on HTTP/DB transport types.
 
 ```text
 Browser (Next.js) ── management API /api/v1 ──┐
-                                               ├──> Stein-Gate (Axum, Rust) ──> PostgreSQL
+                                               ├──> GateOS (Axum, Rust) ──> PostgreSQL
 MCP client (Claude, Cursor) ── POST /mcp ─────┘            │
     (OAuth SSO grant or static token)                      └──> Upstream MCP servers (rmcp client)
                      ▲                                                  │
@@ -40,9 +41,11 @@ MCP client (Claude, Cursor) ── POST /mcp ─────┘            │
 ```
 
 - **Downstream (MCP server role)**: hand-rolled JSON-RPC 2.0 over Streamable HTTP (ADR-0003/0005).
-  Two credential paths: static `sg_` gateway tokens and OAuth 2.1 client-app grants (`sgm_`)
+  Two credential paths: static `go_` gateway tokens and OAuth 2.1 client-app grants (`gom_`)
   issued by the built-in authorization server after browser consent tied to the user's Google
   SSO session (migration 0003; `gateway/clientauth.rs` + `gateway/oauth_server.rs`).
+  Both credentials may optionally be scoped to one virtual server (`virtual_server_id`,
+  migration 0005 / ADR-0007).
 - **Upstream (MCP client role)**: rmcp 3.x streamable HTTP clients, cached per connection,
   auto lifecycle (2026-07-28 discover probe → legacy initialize fallback). Provider OAuth
   connections (Notion) store tokens in the encrypted vault and refresh transparently.
@@ -57,7 +60,7 @@ MCP client (Claude, Cursor) ── POST /mcp ─────┘            │
 → store capability snapshot (catalog) → update status/last_connected_at → audit event.
 
 ### Tool execution
-`POST /mcp` (Bearer sgm_/sg_) → rate limit → Origin check → JSON-RPC parse →
+`POST /mcp` (Bearer gom_/go_) → rate limit → Origin check → JSON-RPC parse →
 if `initialize`: negotiate protocol version, issue Mcp-Session-Id, bind session→user →
 else resolve session → `tools/list`: live-first aggregation (upstream reachable) with
 per-connection snapshot fallback → `tools/call`: parse namespace → resolve connection →
@@ -66,8 +69,17 @@ client (rmcp) → execute with timeout → translate result/error → audit `gat
 
 ### MCP client OAuth SSO (downstream)
 `POST /oauth/register` (agent) → consent page (`/consent`) tied to the signed-in user →
-`POST /oauth/token` with PKCE → `sgm_` grant (30-day access, rotating refresh) → revocable
-via `/gateway` → Connected apps.
+`POST /oauth/token` with PKCE → `gom_` grant (30-day access, rotating refresh) → revocable
+via `/gateway` → Connected apps. Consent may limit the grant to one active virtual server;
+the scope is copied across refresh rotations and can never be widened.
+
+### Virtual server routing (downstream)
+`POST /mcp` or `POST /mcp/v/{endpoint_identifier}` (Bearer `go_`/`gom_`) → credential scope
+(`virtual_server_id`) → active server → stored mapping by public name → owned, enabled upstream
+connection → the same upstream credential/SSRF/timeout/audit path as the global endpoint.
+Discovery (`tools/list`) returns only enabled, non-stale mappings of that server; schema
+fingerprint mismatches mark a mapping stale and remove it from discovery until the owner
+accepts the new schema. Endpoint ids are lookup keys, never authorization.
 
 ### Provider OAuth (upstream)
 `POST /api/v1/connections/{id}/authorize` → RFC 9728/8414 discovery + RFC 7591 dynamic
@@ -83,13 +95,14 @@ rotation on use (audited `connection.oauth_refreshed`).
 4. Upstream MCP metadata and tool output are untrusted data — never executed as instructions, never echoed into logs with secrets.
 5. The MCP protocol session (ephemeral, in-memory) is independent of browser sessions (persistent) and provider authorizations.
 6. OAuth metadata endpoints (issuer) must match the configured public URLs (deployment doc §1) — agents trust the challenge chain.
+7. Virtual-server authorization is derived only from the credential's stored scope; paths, bodies, and ids can narrow but never widen it. Mapping routes are stored `(connection_id, upstream_name)` pairs, not parsed public names (ADR-0007).
 
 ## Deployment & observability
 
 - Docker Compose with `deploy` profile: postgres + server + web (Dockerfiles in Phase 8).
-- tracing with env-filtered structured logs; `STEIN_GATE_LOG_FORMAT=json` for machine parsing.
-- Prometheus metrics at `/metrics` (`stein_gate_http_requests_total`,
-  `stein_gate_http_request_duration_seconds`, `stein_gate_mcp_tool_calls_total` —
+- tracing with env-filtered structured logs; `GATEOS_LOG_FORMAT=json` for machine parsing.
+- Prometheus metrics at `/metrics` (`gateos_http_requests_total`,
+  `gateos_http_request_duration_seconds`, `gateos_mcp_tool_calls_total` —
   bounded cardinality labels only).
 - Graceful shutdown on SIGTERM/SIGINT; readiness checks verify DB connectivity.
 - OpenTelemetry span export is the remaining Phase 7 item (documented, not yet wired).

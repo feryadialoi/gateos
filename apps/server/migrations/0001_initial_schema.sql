@@ -1,4 +1,4 @@
--- Stein-Gate initial schema.
+-- GateOS initial schema.
 -- Timestamps are stored in UTC (timestamptz). UUID v4 primary keys.
 
 SET statement_timeout = 0;
@@ -105,14 +105,14 @@ CREATE TABLE gateway_credentials (
     id           UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     owner_user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     name         TEXT NOT NULL,
-    token_prefix TEXT NOT NULL,              -- first 8 chars for display, e.g. sg_ab12cd34
+    token_prefix TEXT NOT NULL,              -- first 8 chars for display, e.g. go_ab12cd34
     token_hash   TEXT NOT NULL,              -- SHA-256 hex verifier of the raw token
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     expires_at   TIMESTAMPTZ,
     last_used_at TIMESTAMPTZ,
     revoked_at   TIMESTAMPTZ,
     CONSTRAINT gateway_credentials_token_hash_key UNIQUE (token_hash),
-    CONSTRAINT gateway_credentials_prefix_check CHECK (token_prefix LIKE 'sg_%')
+    CONSTRAINT gateway_credentials_prefix_check CHECK (token_prefix LIKE 'go_%')
 );
 
 CREATE INDEX gateway_credentials_owner_idx ON gateway_credentials (owner_user_id);

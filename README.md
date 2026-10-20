@@ -1,13 +1,14 @@
-# Stein-Gate — README
+# GateOS — README
 
-Stein-Gate is a multi-user, secure MCP (Model Context Protocol) gateway and management platform.
+GateOS is a multi-user, secure MCP (Model Context Protocol) gateway and management platform.
 Sign in with Google, register your own upstream MCP servers (Notion, GitHub, custom), and consume
 your authorized tools through a single gateway endpoint from any MCP client — with strict per-user
-isolation.
+isolation. Virtual MCP servers let you expose curated subsets of those connections to specific
+clients, each with its own endpoint, capability set, and scoped credential.
 
 ```text
 Browser (Next.js) ── management API ──┐
-                                       ├──> Stein-Gate (Axum, Rust) ──> PostgreSQL
+                                       ├──> GateOS (Axum, Rust) ──> PostgreSQL
 MCP client (Claude, Cursor, …) ── /mcp ┘            │
                                                     └──> Upstream MCP servers (official rmcp SDK)
 ```
@@ -16,9 +17,11 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
 
 - `apps/server` — Rust backend (Axum 0.8, SQLx, PostgreSQL, rmcp 3.x; modular monolith)
 - `apps/web` — Next.js 16 + Tailwind v4 frontend (contract-typed API client)
-- `docs/` — architecture (overview, domain model, security model, threat model), ADRs 0001–0005,
+- `docs/` — architecture (overview, domain model, security model, threat model), ADRs 0001–0007,
   OpenAPI contract (`docs/contracts/openapi.yaml`), research notes, planning trackers
 - `scripts/dev-upstream-mcp.py` — controlled upstream MCP server for development and tests
+- `scripts/test-virtual-upstream.py` — scenario upstream (duplicate names, schema drift, hostile
+  metadata, slow calls) for virtual-server tests
 
 ## Quick start (local development)
 
@@ -28,16 +31,16 @@ Requirements: Docker, Rust 1.9x, Node 26, OpenSSL.
 # 1) PostgreSQL (mapped to host port 15432 to avoid local collisions)
 docker compose up -d postgres
 
-# 2) Backend — copy .env.example to apps/server/.env and set STEIN_GATE_ENCRYPTION_KEY
-openssl rand -base64 32   # -> STEIN_GATE_ENCRYPTION_KEY (apps/server/.env)
-make backend              # serves http://127.0.0.1:8080 (migrations run at boot)
+# 2) Backend — copy .env.example to apps/server/.env and set GATEOS_ENCRYPTION_KEY
+openssl rand -base64 32   # -> GATEOS_ENCRYPTION_KEY (apps/server/.env)
+make backend              # serves http://127.0.0.1:8180 (migrations run at boot)
 
 # 3) Frontend
-cd apps/web && npm install && npm run dev  # http://localhost:3000 (proxies /api/v1 + /auth to :8080)
+cd apps/web && npm install && npm run dev  # http://localhost:4300 (proxies /api/v1 + /auth to :8180)
 ```
 
-Google SSO: set `STEIN_GATE_GOOGLE_CLIENT_ID` / `STEIN_GATE_GOOGLE_CLIENT_SECRET` (authorized
-redirect URI `http://localhost:3000/auth/google/callback`).
+Google SSO: set `GATEOS_GOOGLE_CLIENT_ID` / `GATEOS_GOOGLE_CLIENT_SECRET` (authorized
+redirect URI `http://localhost:4300/auth/google/callback`).
 
 ## Using the gateway with an MCP client
 
@@ -47,9 +50,9 @@ redirect URI `http://localhost:3000/auth/google/callback`).
 ```json
 {
   "mcpServers": {
-    "stein-gate": {
-      "url": "http://localhost:8080/mcp",
-      "headers": { "Authorization": "Bearer sg_xxx..." }
+    "gateos": {
+      "url": "http://localhost:8180/mcp",
+      "headers": { "Authorization": "Bearer go_xxx..." }
     }
   }
 }
@@ -57,10 +60,33 @@ redirect URI `http://localhost:3000/auth/google/callback`).
 
 Tools are namespaced per connection: `{connection-slug}__{tool}` (rename-stable slugs).
 
+### Virtual MCP servers
+
+Create a virtual server (`/virtual-servers`) to expose only selected capabilities from one or
+more connections. Each server gets an opaque endpoint id and its own scoped credential:
+
+```json
+{
+  "mcpServers": {
+    "engineering": {
+      "url": "http://localhost:8180/mcp/v/vs_xxxxxxxxxxxx",
+      "headers": { "Authorization": "Bearer go_xxx..." }
+    }
+  }
+}
+```
+
+- Plain `/mcp` with an unscoped `go_`/`gom_` credential keeps the legacy all-connections view.
+- A scoped credential works at `/mcp` and at `/mcp/v/{endpoint_id}`, but only for that server.
+- Public capability names are stable aliases; removing one, disabling a mapping, disabling the
+  server or an upstream connection, or revoking the credential blocks use on the next request.
+- Upstream schema changes mark mappings stale; they leave discovery until you accept the new
+  schema (or remove them). See ADR-0007.
+
 ## Quality gates
 
 Backend: `cargo fmt --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test`
-(integration tests need `STEIN_GATE_TEST_DATABASE_URL`; see `docs/development.md`).
+(integration tests need `GATEOS_TEST_DATABASE_URL`; see `docs/development.md`).
 Frontend: `npm run typecheck && npm run lint && npm run build`.
 
 ## Security summary

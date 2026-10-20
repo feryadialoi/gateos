@@ -148,7 +148,7 @@ impl CryptoKeys {
 }
 
 /// Generates an opaque 256-bit token with a human-friendly prefix.
-/// Used for gateway credentials (`sg_`) and browser session cookie values.
+/// Used for gateway credentials (`go_`) and browser session cookie values.
 pub fn generate_token(prefix: &str) -> String {
     let mut bytes = [0u8; 32];
     rand::rngs::OsRng
@@ -165,7 +165,7 @@ pub fn hash_token(token: &str) -> String {
     hex::encode(digest)
 }
 
-/// The display prefix of a token, e.g. `sg_ab12cd34` (first 8 chars after `sg_`).
+/// The display prefix of a token, e.g. `go_ab12cd34` (first 8 chars after `go_`).
 pub fn token_prefix(token: &str) -> String {
     let chars: usize = token.chars().count();
     token.chars().take(chars.min(11)).collect()
@@ -250,10 +250,10 @@ mod tests {
 
     #[test]
     fn tokens_are_unique_and_prefix_stable() {
-        let a = generate_token("sg_");
-        let b = generate_token("sg_");
+        let a = generate_token("go_");
+        let b = generate_token("go_");
         assert_ne!(a, b);
-        assert!(a.starts_with("sg_"));
+        assert!(a.starts_with("go_"));
         assert_eq!(token_prefix(&a).len(), 11);
         assert_eq!(hash_token(&a), hash_token(&a));
         assert_ne!(hash_token(&a), hash_token(&b));

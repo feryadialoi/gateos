@@ -1,8 +1,8 @@
 {
-  "name": "stein-gate-e2e",
+  "name": "gateos-e2e",
   "version": "1.0.0",
   "private": true,
-  "description": "Playwright end-to-end suite for the Stein-Gate gateway (PLAN §18).",
+  "description": "Playwright end-to-end suite for the GateOS gateway (PLAN §18).",
   "scripts": {
     "test": "playwright test",
     "typecheck": "tsc --noEmit"

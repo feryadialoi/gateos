@@ -20,6 +20,16 @@ export const qk = {
   connectedApps: ["connected-apps"] as const,
   tools: ["tools"] as const,
   activity: ["activity"] as const,
+  virtualServers: ["virtual-servers"] as const,
+  virtualServer: (id: string) => ["virtual-servers", id] as const,
+  virtualMappings: (id: string) => ["virtual-servers", id, "mappings"] as const,
+  virtualEligible: (id: string, connectionId?: string, search?: string) =>
+    ["virtual-servers", id, "eligible", connectionId ?? "", search ?? ""] as const,
+  virtualCredentials: (id: string) =>
+    ["virtual-servers", id, "credentials"] as const,
+  virtualHealth: (id: string) => ["virtual-servers", id, "health"] as const,
+  virtualActivity: (id: string) =>
+    ["virtual-servers", id, "activity"] as const,
 };
 
 export function useMe() {
@@ -154,4 +164,196 @@ export function useRevokeConnectedApp() {
       void queryClient.invalidateQueries({ queryKey: qk.connectedApps });
     },
   });
+}
+
+/* ------------------------------------------------------------------------
+ * Virtual MCP servers (ADR-0007)
+ * ------------------------------------------------------------------------ */
+
+export function useVirtualServers() {
+  return useQuery({
+    queryKey: qk.virtualServers,
+    queryFn: api.listVirtualServers,
+  });
+}
+
+export function useVirtualServer(id: string) {
+  return useQuery({
+    queryKey: qk.virtualServer(id),
+    queryFn: () => api.getVirtualServer(id),
+    enabled: Boolean(id),
+  });
+}
+
+export function useVirtualMappings(id: string) {
+  return useQuery({
+    queryKey: qk.virtualMappings(id),
+    queryFn: () => api.listVirtualMappings(id),
+    enabled: Boolean(id),
+  });
+}
+
+export function useEligibleCapabilities(
+  id: string,
+  filters: { connectionId?: string; search?: string } = {},
+) {
+  return useQuery({
+    queryKey: qk.virtualEligible(id, filters.connectionId, filters.search),
+    queryFn: () =>
+      api.listEligibleCapabilities(id, {
+        connection_id: filters.connectionId,
+        search: filters.search,
+      }),
+    enabled: Boolean(id),
+  });
+}
+
+export function useVirtualCredentials(id: string) {
+  return useQuery({
+    queryKey: qk.virtualCredentials(id),
+    queryFn: () => api.listVirtualCredentials(id),
+    enabled: Boolean(id),
+  });
+}
+
+export function useVirtualHealth(id: string) {
+  return useQuery({
+    queryKey: qk.virtualHealth(id),
+    queryFn: () => api.getVirtualServerHealth(id),
+    enabled: Boolean(id),
+  });
+}
+
+/**
+ * Per-server activity is the existing paginated audit feed filtered to this
+ * server (server lifecycle events use resource_id; mapping events carry
+ * detail.virtual_server_id). No extra endpoint until volume justifies one.
+ */
+export function useVirtualActivity(id: string) {
+  return useQuery({
+    queryKey: qk.virtualActivity(id),
+    queryFn: async () => {
+      const page = await api.listActivity({ limit: 100 });
+      return page.items.filter(
+        (event) =>
+          event.resource_id === id ||
+          (event.detail as { virtual_server_id?: string } | undefined)
+            ?.virtual_server_id === id,
+      );
+    },
+    enabled: Boolean(id),
+  });
+}
+
+export function useVirtualServerMutations(id?: string) {
+  const invalidate = useInvalidate();
+  const afterWrite = () =>
+    invalidate(
+      qk.virtualServers,
+      ...(id
+        ? [
+            qk.virtualServer(id),
+            qk.virtualMappings(id),
+            qk.virtualCredentials(id),
+            qk.virtualHealth(id),
+            qk.virtualActivity(id),
+          ]
+        : []),
+      qk.activity,
+    );
+
+  const create = useMutation({
+    mutationFn: api.createVirtualServer,
+    onSuccess: () => invalidate(qk.virtualServers, qk.activity),
+  });
+
+  const update = useMutation({
+    mutationFn: (input: {
+      version: number;
+      name?: string | null;
+      description?: string | null;
+      slug?: string | null;
+    }) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      const { version, ...body } = input;
+      return api.updateVirtualServer(id, version, body);
+    },
+    onSuccess: () => afterWrite(),
+  });
+
+  const remove = useMutation({
+    mutationFn: (serverId: string) => api.deleteVirtualServer(serverId),
+    onSuccess: () => invalidate(qk.virtualServers, qk.activity),
+  });
+
+  const activate = useMutation({
+    mutationFn: (serverId: string) => api.activateVirtualServer(serverId),
+    onSuccess: () => afterWrite(),
+  });
+
+  const disable = useMutation({
+    mutationFn: (serverId: string) => api.disableVirtualServer(serverId),
+    onSuccess: () => afterWrite(),
+  });
+
+  const validate = useMutation({
+    mutationFn: (serverId: string) => api.validateVirtualServer(serverId),
+  });
+
+  const addMapping = useMutation({
+    mutationFn: (input: import("@/lib/api/types").VirtualMappingInput) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      return api.addVirtualMapping(id, input);
+    },
+    onSuccess: () => afterWrite(),
+  });
+
+  const updateMapping = useMutation({
+    mutationFn: (input: {
+      mappingId: string;
+      patch: import("@/lib/api/types").VirtualMappingUpdate;
+    }) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      return api.updateVirtualMapping(id, input.mappingId, input.patch);
+    },
+    onSuccess: () => afterWrite(),
+  });
+
+  const removeMapping = useMutation({
+    mutationFn: (mappingId: string) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      return api.removeVirtualMapping(id, mappingId);
+    },
+    onSuccess: () => afterWrite(),
+  });
+
+  const createCredential = useMutation({
+    mutationFn: (name: string) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      return api.createVirtualCredential(id, { name });
+    },
+    onSuccess: () => invalidate(qk.virtualCredentials(id ?? ""), qk.virtualServer(id ?? ""), qk.virtualServers, qk.activity),
+  });
+
+  const revokeCredential = useMutation({
+    mutationFn: (credentialId: string) => {
+      if (!id) return Promise.reject(new Error("virtual server id missing"));
+      return api.revokeVirtualCredential(id, credentialId);
+    },
+    onSuccess: () => invalidate(qk.virtualCredentials(id ?? ""), qk.virtualServer(id ?? ""), qk.virtualServers, qk.activity),
+  });
+
+  return {
+    create,
+    update,
+    remove,
+    activate,
+    disable,
+    validate,
+    addMapping,
+    updateMapping,
+    removeMapping,
+    createCredential,
+    revokeCredential,
+  };
 }

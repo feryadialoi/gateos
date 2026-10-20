@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use url::Url;
 
-const ENV_PREFIX: &str = "STEIN_GATE_";
+const ENV_PREFIX: &str = "GATEOS_";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Environment {
@@ -72,24 +72,24 @@ impl Config {
         let database_url = match env_var("DATABASE_URL") {
             Some(v) if !v.is_empty() => v,
             _ => {
-                errors.push("STEIN_GATE_DATABASE_URL is required".to_string());
+                errors.push("GATEOS_DATABASE_URL is required".to_string());
                 String::new()
             }
         };
 
-        let bind_addr = env_var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8080".to_string());
+        let bind_addr = env_var("BIND_ADDR").unwrap_or_else(|| "0.0.0.0:8180".to_string());
 
         let browser_base_url = match env_var("BROWSER_BASE_URL") {
             Some(v) => match Url::parse(&v) {
                 Ok(u) => u,
                 Err(e) => {
                     errors.push(format!(
-                        "STEIN_GATE_BROWSER_BASE_URL is not a valid URL: {e}"
+                        "GATEOS_BROWSER_BASE_URL is not a valid URL: {e}"
                     ));
-                    Url::parse("http://localhost:3000").expect("static url")
+                    Url::parse("http://localhost:4300").expect("static url")
                 }
             },
-            None => Url::parse("http://localhost:3000").expect("static url"),
+            None => Url::parse("http://localhost:4300").expect("static url"),
         };
 
         let session_ttl = env_var("SESSION_TTL_SECS")
@@ -97,7 +97,7 @@ impl Config {
             .unwrap_or(604_800);
 
         let public_mcp_base_url =
-            env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://localhost:8080".into());
+            env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://localhost:8180".into());
 
         let allow_private_networks = env_var("ALLOW_PRIVATE_NETWORKS")
             .map(|v| v == "true" || v == "1")
@@ -130,14 +130,14 @@ impl Config {
 
         if let Environment::Production = environment {
             if google.client_id.is_none() {
-                errors.push("STEIN_GATE_GOOGLE_CLIENT_ID is required in production".to_string());
+                errors.push("GATEOS_GOOGLE_CLIENT_ID is required in production".to_string());
             }
             if google.client_secret.is_none() {
                 errors
-                    .push("STEIN_GATE_GOOGLE_CLIENT_SECRET is required in production".to_string());
+                    .push("GATEOS_GOOGLE_CLIENT_SECRET is required in production".to_string());
             }
             if encryption.keys_b64.is_none() {
-                errors.push("STEIN_GATE_ENCRYPTION_KEY is required in production".to_string());
+                errors.push("GATEOS_ENCRYPTION_KEY is required in production".to_string());
             }
         }
 

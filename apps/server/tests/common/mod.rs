@@ -2,17 +2,17 @@
 
 use std::sync::Arc;
 
-use stein_gate_server::app_state::AppState;
-use stein_gate_server::config::{Config, EncryptionConfig, GoogleConfig};
-use stein_gate_server::modules::connections::application::ConnectionsService;
-use stein_gate_server::modules::connections::domain::ConnectionInput;
-use stein_gate_server::modules::connections::infrastructure::mcp_client::UpstreamManager;
-use stein_gate_server::modules::credentials::CredentialEncryption;
-use stein_gate_server::platform::ssrf::SsrfPolicy;
+use gateos_server::app_state::AppState;
+use gateos_server::config::{Config, EncryptionConfig, GoogleConfig};
+use gateos_server::modules::connections::application::ConnectionsService;
+use gateos_server::modules::connections::domain::ConnectionInput;
+use gateos_server::modules::connections::infrastructure::mcp_client::UpstreamManager;
+use gateos_server::modules::credentials::CredentialEncryption;
+use gateos_server::platform::ssrf::SsrfPolicy;
 
 /// Resolve the test database URL; tests skip (return) when absent.
 pub fn test_database_url() -> Option<String> {
-    std::env::var("STEIN_GATE_TEST_DATABASE_URL")
+    std::env::var("GATEOS_TEST_DATABASE_URL")
         .ok()
         .filter(|s| !s.is_empty())
 }
@@ -27,7 +27,7 @@ pub async fn migrate(pool: &sqlx::PgPool) {
 
 /// Builds a fully wired AppState against the test database.
 pub async fn app_state(database_url: &str) -> AppState {
-    let pool = stein_gate_server::platform::db::create_pool(database_url)
+    let pool = gateos_server::platform::db::create_pool(database_url)
         .await
         .expect("connect to test database");
     migrate(&pool).await;
@@ -46,16 +46,16 @@ pub async fn app_state(database_url: &str) -> AppState {
     let policy = SsrfPolicy {
         allow_private_networks: true,
     };
-    let metrics = Arc::new(stein_gate_server::platform::Metrics::new());
+    let metrics = Arc::new(gateos_server::platform::Metrics::new());
     let upstream = Arc::new(UpstreamManager::new(policy, metrics.clone()));
 
     let identity = Arc::new(
-        stein_gate_server::modules::identity::application::IdentityService::new(
+        gateos_server::modules::identity::application::IdentityService::new(
             pool.clone(),
             // Never used in tests without Google creds: flows fail cleanly.
             Arc::new(
-                stein_gate_server::modules::identity::infrastructure::oidc::LazyOidc::new(
-                    stein_gate_server::modules::identity::infrastructure::oidc::OidcSettings {
+                gateos_server::modules::identity::infrastructure::oidc::LazyOidc::new(
+                    gateos_server::modules::identity::infrastructure::oidc::OidcSettings {
                         issuer: "http://127.0.0.1:1".into(),
                         client_id: None,
                         client_secret: None,
@@ -68,9 +68,8 @@ pub async fn app_state(database_url: &str) -> AppState {
         ),
     );
 
-    let gateway_credentials = Arc::new(
-        stein_gate_server::modules::credentials::GatewayCredentialService::new(pool.clone()),
-    );
+    let gateway_credentials =
+        Arc::new(gateos_server::modules::credentials::GatewayCredentialService::new(pool.clone()));
     let connections = Arc::new(ConnectionsService::new(
         pool.clone(),
         upstream,
@@ -78,10 +77,18 @@ pub async fn app_state(database_url: &str) -> AppState {
         encryption,
         url::Url::parse("http://localhost:3000").unwrap(),
     ));
+    let servers = Arc::new(
+        gateos_server::modules::servers::application::VirtualServersService::new(
+            pool.clone(),
+            connections.clone(),
+            gateway_credentials.clone(),
+            "http://127.0.0.1:8080".into(),
+        ),
+    );
 
     AppState {
         config: Arc::new(Config {
-            environment: stein_gate_server::config::Environment::Development,
+            environment: gateos_server::config::Environment::Development,
             database_url: database_url.to_string(),
             bind_addr: "127.0.0.1:0".into(),
             browser_base_url: url::Url::parse("http://localhost:3000").unwrap(),
@@ -99,10 +106,11 @@ pub async fn app_state(database_url: &str) -> AppState {
         identity,
         gateway_credentials,
         connections,
-        core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
-        auth_limiter: Arc::new(
-            stein_gate_server::platform::ratelimit::RateLimiter::per_minute(1000),
-        ),
+        servers,
+        core: Arc::new(gateos_server::modules::gateway::GatewayCore::new()),
+        auth_limiter: Arc::new(gateos_server::platform::ratelimit::RateLimiter::per_minute(
+            1000,
+        )),
     }
 }
 

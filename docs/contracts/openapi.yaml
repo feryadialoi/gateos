@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Stein-Gate Management API
+  title: GateOS Management API
   version: 0.1.0
   description: >
-    Management API for the Stein-Gate MCP gateway. Authenticated with an HttpOnly
+    Management API for the GateOS MCP gateway. Authenticated with an HttpOnly
     session cookie issued by the Google OIDC flow. The MCP protocol endpoint /mcp
     is described separately (Bearer gateway credentials, MCP JSON-RPC).
 servers:
@@ -13,6 +13,7 @@ tags:
   - name: users
   - name: connections
   - name: gateway-credentials
+  - name: virtual-servers
   - name: tools
   - name: activity
 paths:
@@ -442,6 +443,288 @@ paths:
         "204": { description: Revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers:
+    get:
+      tags: [virtual-servers]
+      summary: List the caller's virtual MCP servers
+      operationId: listVirtualServers
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/VirtualServer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [virtual-servers]
+      summary: Create a virtual server (draft by default)
+      operationId: createVirtualServer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VirtualServerInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/virtual-servers/{id}:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [virtual-servers]
+      summary: Read one owned virtual server
+      operationId: getVirtualServer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [virtual-servers]
+      summary: "Update metadata (optimistic concurrency via If-Match: version)"
+      operationId: updateVirtualServer
+      parameters: [ { name: If-Match, in: header, required: false, schema: { type: string } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VirtualServerUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "428":
+          description: If-Match version required and missing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      tags: [virtual-servers]
+      summary: Delete a virtual server (mappings and scoped credentials with it)
+      operationId: deleteVirtualServer
+      responses:
+        "204": { description: Deleted }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/activate:
+    post:
+      tags: [virtual-servers]
+      summary: Activate a draft server (validates full configuration in one transaction)
+      operationId: activateVirtualServer
+      responses:
+        "200":
+          description: Activated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServer" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/virtual-servers/{id}/disable:
+    post:
+      tags: [virtual-servers]
+      summary: Disable an active server (immediately blocks discovery and invocation)
+      operationId: disableVirtualServer
+      responses:
+        "200":
+          description: Disabled
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/eligible-capabilities:
+    get:
+      tags: [virtual-servers]
+      summary: Capability catalog across the caller's enabled connections (for the picker)
+      operationId: listEligibleCapabilities
+      parameters:
+        - { name: connection_id, in: query, schema: { type: string, format: uuid } }
+        - { name: search, in: query, schema: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/EligibleCapability" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/mappings:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [virtual-servers]
+      summary: Capability mappings exposed by this virtual server
+      operationId: listVirtualMappings
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/VirtualServerMapping" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [virtual-servers]
+      summary: Add a capability mapping
+      operationId: addVirtualMapping
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VirtualMappingInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServerMapping" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/v1/virtual-servers/{id}/mappings/{mapping_id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: mapping_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [virtual-servers]
+      summary: Update a mapping (enable/disable, rename, policies, accept changed schema)
+      operationId: updateVirtualMapping
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VirtualMappingUpdate" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServerMapping" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+    delete:
+      tags: [virtual-servers]
+      summary: Remove a capability mapping
+      operationId: removeVirtualMapping
+      responses:
+        "204": { description: Removed }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/validate:
+    post:
+      tags: [virtual-servers]
+      summary: Validate the virtual server configuration (drafts safe to validate repeatedly)
+      operationId: validateVirtualServer
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServerValidation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/health:
+    get:
+      tags: [virtual-servers]
+      summary: Safe health summary (per-connection status and stale mapping counts)
+      operationId: getVirtualServerHealth
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualServerHealth" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/credentials:
+    parameters: [ { name: id, in: path, required: true, schema: { type: string, format: uuid } } ]
+    get:
+      tags: [virtual-servers]
+      summary: Credentials scoped to this virtual server (metadata only)
+      operationId: listVirtualServerCredentials
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/GatewayCredential" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [virtual-servers]
+      summary: Create a credential that authorizes only this virtual server; token shown once
+      operationId: createVirtualServerCredential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "201":
+          description: Created (includes one-time raw token and setup instructions)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VirtualCredentialCreated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/virtual-servers/{id}/credentials/{credential_id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: credential_id, in: path, required: true, schema: { type: string, format: uuid } }
+    delete:
+      tags: [virtual-servers]
+      summary: Revoke a virtual-server-scoped credential
+      operationId: revokeVirtualServerCredential
+      responses:
+        "204": { description: Revoked }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/v1/tools:
     get:
       tags: [tools]
@@ -651,7 +934,164 @@ components:
           properties:
             token:
               type: string
-              description: Full raw token (sg_…); returned only here, never again
+              description: Full raw token (go_…); returned only here, never again
+    VirtualServer:
+      type: object
+      required: [id, name, slug, status, endpoint_identifier, version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        description: { type: string, nullable: true }
+        slug: { type: string }
+        status: { type: string, enum: [draft, active, disabled, deleting] }
+        endpoint_identifier: { type: string, description: "Opaque stable id used in the /mcp/v/{endpoint_id} path" }
+        version: { type: integer, description: "Optimistic-concurrency version (If-Match)" }
+        capability_count: { type: integer, description: "Present on list responses only" }
+        enabled_capability_count: { type: integer, description: "Present on list responses only" }
+        stale_capability_count: { type: integer, description: "Present on list responses only" }
+        credential_count: { type: integer, description: "Present on list responses only" }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    VirtualServerInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500, nullable: true }
+        slug:
+          type: string
+          nullable: true
+          description: Optional stable namespace key (unique per owner); generated from name when omitted
+    VirtualServerUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, nullable: true }
+        description: { type: string, maxLength: 500, nullable: true }
+        slug: { type: string, nullable: true }
+    EligibleCapability:
+      type: object
+      required: [connection_id, connection_name, connection_slug, capability_kind, upstream_name, public_name_default]
+      properties:
+        connection_id: { type: string, format: uuid }
+        connection_name: { type: string }
+        connection_slug: { type: string }
+        connection_status: { type: string, nullable: true }
+        capability_kind: { type: string, enum: [tool] }
+        upstream_name: { type: string }
+        title: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        public_name_default: { type: string, description: "{connection_slug}__{upstream_name}" }
+        upstream_schema: { type: object, nullable: true, description: Current input schema from the snapshot }
+    VirtualServerMapping:
+      type: object
+      required: [id, virtual_server_id, connection_id, capability_kind, upstream_name, public_name, enabled, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        virtual_server_id: { type: string, format: uuid }
+        connection_id: { type: string, format: uuid }
+        connection_name: { type: string, nullable: true }
+        connection_slug: { type: string, nullable: true }
+        capability_kind: { type: string, enum: [tool] }
+        upstream_name: { type: string }
+        title: { type: string, nullable: true }
+        description: { type: string, nullable: true }
+        public_name: { type: string }
+        enabled: { type: boolean }
+        requires_confirmation: { type: boolean }
+        timeout_ms: { type: integer, nullable: true }
+        maximum_request_bytes: { type: integer, nullable: true }
+        maximum_response_bytes: { type: integer, nullable: true }
+        stale: { type: boolean, nullable: true }
+        stale_reason: { type: string, nullable: true, enum: [schema_changed, upstream_missing] }
+        accepted_schema_fingerprint: { type: string, nullable: true }
+        current_schema_fingerprint: { type: string, nullable: true }
+        current_input_schema: { type: object, nullable: true, description: Current snapshot input schema for review }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    VirtualMappingInput:
+      type: object
+      required: [connection_id, upstream_name]
+      properties:
+        connection_id: { type: string, format: uuid }
+        upstream_name: { type: string, minLength: 1, maxLength: 128 }
+        public_name:
+          type: string
+          nullable: true
+          description: Explicit stable alias; defaults to "{connection_slug}__{upstream_name}"
+        requires_confirmation: { type: boolean, nullable: true }
+        timeout_ms: { type: integer, nullable: true, minimum: 1000, maximum: 120000 }
+    VirtualMappingUpdate:
+      type: object
+      properties:
+        public_name: { type: string, nullable: true, minLength: 1, maxLength: 64 }
+        enabled: { type: boolean, nullable: true }
+        requires_confirmation: { type: boolean, nullable: true }
+        timeout_ms: { type: integer, nullable: true, minimum: 1000, maximum: 120000 }
+        max_request_bytes: { type: integer, nullable: true }
+        max_response_bytes: { type: integer, nullable: true }
+        accept_schema_change: { type: boolean, nullable: true, description: Accept the current upstream schema fingerprint }
+    VirtualServerValidation:
+      type: object
+      required: [ok, issues]
+      properties:
+        ok: { type: boolean }
+        issues:
+          type: array
+          items:
+            type: object
+            required: [code]
+            properties:
+              code:
+                type: string
+                enum: [empty, duplicate_public_name, reserved_public_name, invalid_alias, upstream_connection_missing, upstream_connection_disabled, upstream_capability_missing, stale_mapping]
+              message: { type: string }
+        counts:
+          type: object
+          properties:
+            mappings: { type: integer }
+            enabled: { type: integer }
+            stale: { type: integer }
+    VirtualServerHealth:
+      type: object
+      required: [status, connections, stale_mappings]
+      properties:
+        status: { type: string, enum: [healthy, degraded, disabled, draft] }
+        connections:
+          type: array
+          items:
+            type: object
+            required: [connection_id, display_name, enabled]
+            properties:
+              connection_id: { type: string, format: uuid }
+              display_name: { type: string }
+              enabled: { type: boolean }
+              last_test_ok: { type: boolean, nullable: true }
+              last_test_at: { type: string, format: date-time, nullable: true }
+              reachable: { type: boolean, nullable: true, description: Live probe result for this summary request }
+        stale_mappings: { type: integer }
+        disabled_mappings: { type: integer }
+    VirtualCredentialCreated:
+      allOf:
+        - $ref: "#/components/schemas/GatewayCredential"
+        - type: object
+          required: [token, setup]
+          properties:
+            token:
+              type: string
+              description: Full raw token (go_…); returned only here, never again
+            setup:
+              type: object
+              required: [mcp_url]
+              properties:
+                mcp_url:
+                  type: string
+                  description: "Endpoint for this virtual server, e.g. {PUBLIC_MCP_BASE_URL}/mcp/v/{endpoint_identifier}"
+                instructions:
+                  type: object
+                  properties:
+                    mcpServers:
+                      type: object
+                      description: Ready-to-paste MCP client config snippet
     NamespacedTool:
       type: object
       required: [gateway_tool_name, connection_id, connection_slug, tool_name, description]

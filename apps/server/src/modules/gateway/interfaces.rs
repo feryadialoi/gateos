@@ -16,6 +16,18 @@ pub fn routes() -> Router<AppState> {
                 .delete(handler::delete_mcp),
         )
         .route(
+            "/mcp/v/{endpoint}",
+            axum::routing::post(handler::post_mcp_endpoint)
+                .get(handler::get_mcp_endpoint)
+                .delete(handler::delete_mcp_endpoint),
+        )
+        .route(
+            // RFC 9728 path-form metadata for virtual endpoints: agents
+            // connecting to /mcp/v/{endpoint} probe this derivation first.
+            "/.well-known/oauth-protected-resource/mcp/v/{endpoint}",
+            axum::routing::get(oauth_server::protected_resource_metadata_endpoint),
+        )
+        .route(
             "/.well-known/oauth-protected-resource",
             axum::routing::get(oauth_server::protected_resource_metadata),
         )

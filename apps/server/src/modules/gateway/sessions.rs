@@ -15,15 +15,25 @@ const MAX_SESSIONS: usize = 1024;
 #[derive(Debug, Clone)]
 pub struct McpSession {
     pub owner_user_id: uuid::Uuid,
+    /// Virtual-server scope the session was created under (ADR-0007).
+    /// A scoped session can only be continued by an equally-scoped caller;
+    /// global callers and differently-scoped callers are rejected at the
+    /// same owner/scope check. `None` = legacy global access.
+    pub virtual_server: Option<uuid::Uuid>,
     pub protocol_version: String,
     pub created_at: Instant,
     pub expires_at: Instant,
 }
 
 impl McpSession {
-    fn new(owner_user_id: uuid::Uuid, protocol_version: String) -> Self {
+    fn new(
+        owner_user_id: uuid::Uuid,
+        virtual_server: Option<uuid::Uuid>,
+        protocol_version: String,
+    ) -> Self {
         Self {
             owner_user_id,
+            virtual_server,
             protocol_version,
             created_at: Instant::now(),
             expires_at: Instant::now() + SESSION_TTL,
@@ -52,7 +62,12 @@ impl SessionRegistry {
 
     /// Creates a session and returns its id. Sweeps expired entries first and
     /// enforces the session cap by evicting the soonest-to-expire entries.
-    pub fn create(&self, owner_user_id: uuid::Uuid, protocol_version: String) -> String {
+    pub fn create(
+        &self,
+        owner_user_id: uuid::Uuid,
+        virtual_server: Option<uuid::Uuid>,
+        protocol_version: String,
+    ) -> String {
         self.sweep();
         while self.sessions.len() >= MAX_SESSIONS {
             let evict = self
@@ -68,8 +83,10 @@ impl SessionRegistry {
             }
         }
         let id = new_session_id();
-        self.sessions
-            .insert(id.clone(), McpSession::new(owner_user_id, protocol_version));
+        self.sessions.insert(
+            id.clone(),
+            McpSession::new(owner_user_id, virtual_server, protocol_version),
+        );
         id
     }
 
@@ -103,10 +120,23 @@ mod tests {
     fn create_get_remove_roundtrip() {
         let registry = SessionRegistry::new();
         let owner = Uuid::new_v4();
-        let id = registry.create(owner, "2025-11-25".into());
+        let id = registry.create(owner, None, "2025-11-25".into());
         let session = registry.get(&id).expect("session should exist");
         assert_eq!(session.owner_user_id, owner);
+        assert_eq!(session.virtual_server, None);
         assert_eq!(session.protocol_version, "2025-11-25");
+        assert!(registry.remove(&id));
+        assert!(registry.get(&id).is_none());
+    }
+
+    #[test]
+    fn scoped_sessions_keep_their_scope() {
+        let registry = SessionRegistry::new();
+        let owner = Uuid::new_v4();
+        let scope = Uuid::new_v4();
+        let id = registry.create(owner, Some(scope), "2025-11-25".into());
+        let session = registry.get(&id).expect("session should exist");
+        assert_eq!(session.virtual_server, Some(scope));
         assert!(registry.remove(&id));
         assert!(registry.get(&id).is_none());
     }
@@ -125,8 +155,8 @@ mod tests {
     fn ids_are_distinct_and_sized() {
         let registry = SessionRegistry::new();
         let owner = Uuid::new_v4();
-        let a = registry.create(owner, "x".into());
-        let b = registry.create(owner, "x".into());
+        let a = registry.create(owner, None, "x".into());
+        let b = registry.create(owner, None, "x".into());
         assert_ne!(a, b);
         assert_eq!(a.len(), 32);
     }
@@ -136,7 +166,7 @@ mod tests {
         let registry = SessionRegistry::new();
         let owner = Uuid::new_v4();
         for _ in 0..(MAX_SESSIONS + 10) {
-            registry.create(owner, "x".into());
+            registry.create(owner, None, "x".into());
         }
         assert!(registry.sessions.len() <= MAX_SESSIONS);
     }

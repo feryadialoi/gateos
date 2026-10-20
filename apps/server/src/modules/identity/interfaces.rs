@@ -12,8 +12,8 @@ use crate::app_state::AppState;
 use crate::modules::identity::application::{LoginOutcome, PendingLogin};
 use crate::platform::ApiError;
 
-pub const SESSION_COOKIE: &str = "sg_session";
-pub const FLOW_COOKIE: &str = "sg_oauth";
+pub const SESSION_COOKIE: &str = "go_session";
+pub const FLOW_COOKIE: &str = "go_oauth";
 
 /// Extractor resolving the authenticated principal from the session cookie.
 /// Any protected route simply adds `user: AuthUser` to its arguments.
