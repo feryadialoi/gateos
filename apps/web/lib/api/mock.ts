@@ -1,5 +1,5 @@
 /**
- * In-memory mock of the Stein-Gate Management API, implementing the exact
+ * In-memory mock of the GateOS Management API, implementing the exact
  * contract in docs/contracts/openapi.yaml. Enabled only when
  * NEXT_PUBLIC_USE_MOCKS=true — never on by default in any build.
  */
@@ -215,7 +215,7 @@ const gatewayCredentials: GatewayCredential[] = [
   {
     id: "e6f8a0b2-3c4d-45e6-87f9-a0b1c2d3e4f5",
     name: "My Claude Key",
-    token_prefix: "sg_9f4a2c1e…",
+    token_prefix: "go_9f4a2c1e…",
     expires_at: null,
     last_used_at: hoursAgo(0.2),
     revoked: false,
@@ -679,7 +679,7 @@ const routes: Route[] = [
       if (!body.name?.trim()) throw badRequest("name is required");
       if (body.name.length > 100)
         throw badRequest("name must be 100 characters or fewer");
-      const token = `sg_${[...crypto.getRandomValues(new Uint8Array(16))]
+      const token = `go_${[...crypto.getRandomValues(new Uint8Array(16))]
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("")}`;
       const created: GatewayCredential = {

@@ -56,7 +56,7 @@ export function Sidebar() {
         <Link
           href="/dashboard"
           className="rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-          aria-label="Stein-Gate home"
+          aria-label="GateOS home"
         >
           <GateMark className="size-5 text-fg lg:hidden" />
           <Wordmark size="sm" className="hidden lg:inline-flex" />

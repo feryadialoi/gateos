@@ -164,10 +164,10 @@ function EndpointCard() {
 function ConnectClientCard() {
   const config = `{
   "mcpServers": {
-    "stein-gate": {
+    "gateos": {
       "url": "http://localhost:8080/mcp",
       "headers": {
-        "Authorization": "Bearer sg_..."
+        "Authorization": "Bearer go_..."
       }
     }
   }
@@ -190,7 +190,7 @@ function ConnectClientCard() {
         </pre>
         <p className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-subtle">
           <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          Replace <span className="font-mono">sg_...</span> with a real credential
+          Replace <span className="font-mono">go_...</span> with a real credential
           — the raw token is only shown once when created.
         </p>
       </CardContent>

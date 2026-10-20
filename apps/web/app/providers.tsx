@@ -41,8 +41,8 @@ function ThemeSync() {
       if (detail !== "dark" && detail !== "light") return;
       setTheme(detail);
     };
-    window.addEventListener("stein-gate:theme", handler);
-    return () => window.removeEventListener("stein-gate:theme", handler);
+    window.addEventListener("gateos:theme", handler);
+    return () => window.removeEventListener("gateos:theme", handler);
   }, []);
 
   return <Toaster theme={theme} position="bottom-right" />;

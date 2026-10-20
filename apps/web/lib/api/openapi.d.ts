@@ -579,7 +579,7 @@ export interface components {
             created_at: string;
         };
         GatewayCredentialCreated: components["schemas"]["GatewayCredential"] & {
-            /** @description Full raw token (sg_…); returned only here, never again */
+            /** @description Full raw token (go_…); returned only here, never again */
             token: string;
         };
         NamespacedTool: {

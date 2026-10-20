@@ -152,6 +152,7 @@ export function useRevokeConnectedApp() {
     mutationFn: (id: string) => api.revokeConnectedApp(id),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: qk.connectedApps });
-    },
-  });
+     },
+   });
 }
+

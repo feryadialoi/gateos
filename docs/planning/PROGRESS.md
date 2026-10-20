@@ -1,4 +1,4 @@
-# Stein-Gate Development Progress
+# GateOS Development Progress
 
 ## Overall Status
 
@@ -27,7 +27,7 @@ Overall Progress: ~95%
 | QA-001 | Cross-tenant suite (API + gateway paths) | Backend | DONE (release-blocking gate green) |
 | FE-001..004 | Frontend pages, wiring, polish, wizard UX | Frontend | DONE |
 | DEP-001 | Production Dockerfiles + compose deploy profile | Orchestrator | DONE |
-| OBS-001 | OTLP trace export behind STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT | Backend | DONE (ADR-0006) |
+| OBS-001 | OTLP trace export behind GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT | Backend | DONE (ADR-0006) |
 | QA-002 | Playwright e2e per PLAN §18 scenarios 1–9 | QA | DONE (9/9 passing) |
 | FUT-001 | Multi-node hardening: shared MCP session registry, shared rate-limit store | Backend | DOCUMENTED (future work — current scope is single-node) |
 
@@ -53,8 +53,8 @@ Overall Progress: ~95%
 4. **Phase 7 closed.** OTLP trace export (env-gated, span chain
    `http.request` → `mcp.dispatch` → `mcp.tool_execution` → `mcp.upstream_call`,
    TelemetryGuard flush on shutdown), metrics aligned to PLAN names (added
-   `stein_gate_mcp_tool_duration_seconds`, `stein_gate_mcp_tool_errors_total`,
-   `stein_gate_mcp_connections_active`, `stein_gate_mcp_upstream_requests_total`),
+   `gateos_mcp_tool_duration_seconds`, `gateos_mcp_tool_errors_total`,
+   `gateos_mcp_connections_active`, `gateos_mcp_upstream_requests_total`),
    label normalizer caps every label value at 64 chars `[A-Za-z0-9_-]`.
 5. **Playwright e2e closed.** `e2e/` at repo root, run with `npx playwright test`
    against the running stack; 9/9 §18 scenarios green, verified twice.
@@ -84,7 +84,7 @@ None blocking. Environment notes:
 - `cargo fmt --check` — clean; `cargo clippy --all-targets -- -D warnings` — clean
 - `cargo test` — 43 tests, 0 failures across 6 suites (33 unit + client OAuth +
   gateway protocol + live provider smoke + provider OAuth + tenant isolation),
-  against real PostgreSQL (`stein_gate_test` on localhost:15432)
+  against real PostgreSQL (`gateos_test` on localhost:15432)
 - OTel: unit tests with an in-memory exporter assert span attribute surface
   contains no bearer/token/session/authorization/argument-like keys
 - e2e: `npx playwright test` — 9 passed / 0 failed ×2 runs (auth canary,
@@ -99,3 +99,25 @@ None blocking. Environment notes:
 None for feature-complete scope. Pre-deploy production checklist when moving off
 this machine: real Google redirect URIs, TLS termination, OTLP collector (optional),
 postgres backups, and the FUT-001 multi-node items if horizontal scaling is needed.
+
+## Virtual MCP Servers (ADR-0007, 2026-10-19)
+
+Status: implemented end to end (backend, MCP runtime, management UI, tests, docs).
+
+| Area | Evidence |
+|---|---|
+| Domain + migration | `migrations/0005_virtual_servers.sql`; `src/modules/servers/{domain,infrastructure,application}.rs`; 8 domain unit tests |
+| Management API | `/api/v1/virtual-servers*` (CRUD, lifecycle, eligible capabilities, mappings, validate, health, scoped credentials); contract in `docs/contracts/openapi.yaml`; generated `apps/web/lib/api/openapi.d.ts` |
+| MCP runtime | scoped caller + session binding; `/mcp/v/{endpoint_identifier}`; virtual discovery/route reuse the existing upstream path; stale handling; `gateway.vs_discovered` / `gateway.vs_denied` audit; discovery counter and active-server/stale-mapping gauges |
+| Credentials | `virtual_server_id` scope on `gateway_credentials` and `mcp_client_grants`; consent-time restriction; refresh rotations preserve scope |
+| Frontend | `/virtual-servers`, `/virtual-servers/new` wizard, `/virtual-servers/[id]` detail (Overview/Capabilities/Access/Activity/Settings); one-time credential reveal |
+| Tests | `tests/virtual_servers.rs` 5 suites (full flow, isolation, schema drift, guards/policies, hostile); `e2e/virtual-servers.spec.ts` |
+| Docs | ADR-0007; overview/domain/security/threat updates; README + development |
+
+Verification (2026-10-19): `cargo clippy --all-targets --all-features -- -D warnings` clean;
+`cargo test` with real PostgreSQL green (40 unit + 10 pre-existing integration + 5 virtual
+integration = 55); web `typecheck`, `lint`, `build` green (0 errors, 0 warnings);
+e2e typecheck green; 3 virtual-server e2e scenarios passed against a live stack
+(second local stack on 4400/8280, dev session injected). `cargo fmt --check` reports only
+the pre-existing diff in `src/config.rs` (uncommitted baseline, unrelated to this feature).
+Handoff: `docs/progress/VIRTUAL-MCP-SERVERS-HANDOFF.md`.

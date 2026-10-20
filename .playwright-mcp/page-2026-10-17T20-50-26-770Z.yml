@@ -1,7 +1,0 @@
-- generic [active] [ref=f2e1]:
-  - status [ref=f2e3]:
-    - img "Loading" [ref=f2e4]
-    - generic [ref=f2e6]: Checking session
-  - region "Notifications alt+T"
-  - button "Open Next.js Dev Tools" [ref=f2e12] [cursor=pointer]
-  - alert [ref=f2e16]

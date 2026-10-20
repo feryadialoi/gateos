@@ -28,3 +28,7 @@ postgres-data/
 playwright-report/
 test-results/
 coverage/
+
+.playwright-mcp/
+nohup.out
+landing-*.png

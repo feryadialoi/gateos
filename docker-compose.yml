@@ -1,4 +1,4 @@
-# Stein-Gate — local development infrastructure + optional full deployment.
+# GateOS — local development infrastructure + optional full deployment.
 #
 # Development (databases only):
 #   docker compose up -d postgres
@@ -13,9 +13,9 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-stein_gate}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stein_gate_dev_password}
-      POSTGRES_DB: ${POSTGRES_DB:-stein_gate}
+      POSTGRES_USER: ${POSTGRES_USER:-gateos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-gateos_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-gateos}
     ports:
       # 15432 on the host to avoid colliding with locally installed PostgreSQL
       - "15432:5432"
@@ -23,7 +23,7 @@ services:
       # postgres:18 stores data at /var/lib/postgresql/18/docker (see docker-library/postgres#37)
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-stein_gate} -d ${POSTGRES_DB:-stein_gate}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateos} -d ${POSTGRES_DB:-gateos}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -34,19 +34,19 @@ services:
       context: .
       dockerfile: apps/server/Dockerfile
     environment:
-      STEIN_GATE_ENVIRONMENT: production
-      STEIN_GATE_DATABASE_URL: postgres://stein_gate:${POSTGRES_PASSWORD:-stein_gate_dev_password}@postgres:5432/stein_gate
-      STEIN_GATE_BIND_ADDR: 0.0.0.0:8080
-      STEIN_GATE_BROWSER_BASE_URL: ${STEIN_GATE_BROWSER_BASE_URL:-http://localhost:3000}
-      STEIN_GATE_PUBLIC_MCP_BASE_URL: ${STEIN_GATE_PUBLIC_MCP_BASE_URL:-http://localhost:8080}
-      STEIN_GATE_GOOGLE_CLIENT_ID: ${STEIN_GATE_GOOGLE_CLIENT_ID:?set in .env}
-      STEIN_GATE_GOOGLE_CLIENT_SECRET: ${STEIN_GATE_GOOGLE_CLIENT_SECRET:?set in .env}
-      STEIN_GATE_ENCRYPTION_KEY: ${STEIN_GATE_ENCRYPTION_KEY:?set in .env}
-      STEIN_GATE_ENCRYPTION_KEY_ID: ${STEIN_GATE_ENCRYPTION_KEY_ID:-k1}
-      STEIN_GATE_ALLOW_PRIVATE_NETWORKS: ${STEIN_GATE_ALLOW_PRIVATE_NETWORKS:-false}
-      STEIN_GATE_ALLOWED_ORIGINS: ${STEIN_GATE_ALLOWED_ORIGINS:-}
-      STEIN_GATE_LOG_LEVEL: ${STEIN_GATE_LOG_LEVEL:-info}
-      STEIN_GATE_LOG_FORMAT: ${STEIN_GATE_LOG_FORMAT:-text}
+      GATEOS_ENVIRONMENT: production
+      GATEOS_DATABASE_URL: postgres://gateos:${POSTGRES_PASSWORD:-gateos_dev_password}@postgres:5432/gateos
+      GATEOS_BIND_ADDR: 0.0.0.0:8080
+      GATEOS_BROWSER_BASE_URL: ${GATEOS_BROWSER_BASE_URL:-http://localhost:3000}
+      GATEOS_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:-http://localhost:8080}
+      GATEOS_GOOGLE_CLIENT_ID: ${GATEOS_GOOGLE_CLIENT_ID:?set in .env}
+      GATEOS_GOOGLE_CLIENT_SECRET: ${GATEOS_GOOGLE_CLIENT_SECRET:?set in .env}
+      GATEOS_ENCRYPTION_KEY: ${GATEOS_ENCRYPTION_KEY:?set in .env}
+      GATEOS_ENCRYPTION_KEY_ID: ${GATEOS_ENCRYPTION_KEY_ID:-k1}
+      GATEOS_ALLOW_PRIVATE_NETWORKS: ${GATEOS_ALLOW_PRIVATE_NETWORKS:-false}
+      GATEOS_ALLOWED_ORIGINS: ${GATEOS_ALLOWED_ORIGINS:-}
+      GATEOS_LOG_LEVEL: ${GATEOS_LOG_LEVEL:-info}
+      GATEOS_LOG_FORMAT: ${GATEOS_LOG_FORMAT:-text}
     ports:
       - "8080:8080"
     depends_on:

@@ -7,13 +7,13 @@
 //! Never raw user ids, connection ids, token values, or tool arguments.
 //!
 //! Metric names follow PLAN §Phase 7:
-//! - `stein_gate_http_requests_total`
-//! - `stein_gate_http_request_duration_seconds`
-//! - `stein_gate_mcp_tool_calls_total`
-//! - `stein_gate_mcp_tool_duration_seconds`
-//! - `stein_gate_mcp_tool_errors_total`
-//! - `stein_gate_mcp_connections_active`
-//! - `stein_gate_mcp_upstream_requests_total`
+//! - `gateos_http_requests_total`
+//! - `gateos_http_request_duration_seconds`
+//! - `gateos_mcp_tool_calls_total`
+//! - `gateos_mcp_tool_duration_seconds`
+//! - `gateos_mcp_tool_errors_total`
+//! - `gateos_mcp_connections_active`
+//! - `gateos_mcp_upstream_requests_total`
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -62,7 +62,7 @@ impl ToolCallOutcome {
     }
 }
 
-/// Bound outcome of the upstream MCP call (`stein_gate_mcp_upstream_requests_total`).
+/// Bound outcome of the upstream MCP call (`gateos_mcp_upstream_requests_total`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpstreamOutcome {
     Success,
@@ -211,21 +211,21 @@ impl Metrics {
     /// Renders the Prometheus text exposition format.
     pub fn render(&self) -> String {
         let mut out = String::with_capacity(4_096);
-        out.push_str("# TYPE stein_gate_http_requests_total counter\n");
-        out.push_str("# TYPE stein_gate_http_request_duration_seconds histogram\n");
-        out.push_str("# TYPE stein_gate_http_requests_inflight gauge\n");
-        out.push_str("# TYPE stein_gate_mcp_tool_calls_total counter\n");
-        out.push_str("# TYPE stein_gate_mcp_tool_duration_seconds histogram\n");
-        out.push_str("# TYPE stein_gate_mcp_tool_errors_total counter\n");
-        out.push_str("# TYPE stein_gate_mcp_connections_active gauge\n");
-        out.push_str("# TYPE stein_gate_mcp_upstream_requests_total counter\n");
+        out.push_str("# TYPE gateos_http_requests_total counter\n");
+        out.push_str("# TYPE gateos_http_request_duration_seconds histogram\n");
+        out.push_str("# TYPE gateos_http_requests_inflight gauge\n");
+        out.push_str("# TYPE gateos_mcp_tool_calls_total counter\n");
+        out.push_str("# TYPE gateos_mcp_tool_duration_seconds histogram\n");
+        out.push_str("# TYPE gateos_mcp_tool_errors_total counter\n");
+        out.push_str("# TYPE gateos_mcp_connections_active gauge\n");
+        out.push_str("# TYPE gateos_mcp_upstream_requests_total counter\n");
 
         let inflight = self.http_inflight.load(Ordering::Relaxed);
-        out.push_str(&format!("stein_gate_http_requests_inflight {inflight}\n"));
+        out.push_str(&format!("gateos_http_requests_inflight {inflight}\n"));
 
         let connections_active = self.connections_active.load(Ordering::Relaxed);
         out.push_str(&format!(
-            "stein_gate_mcp_connections_active {connections_active}\n"
+            "gateos_mcp_connections_active {connections_active}\n"
         ));
 
         for entry in &self.http_requests_total {
@@ -233,7 +233,7 @@ impl Metrics {
             let parts: Vec<&str> = k.split('\u{1f}').collect();
             if let [route, method, class] = parts[..] {
                 out.push_str(&format!(
-                    "stein_gate_http_requests_total{{route=\"{route}\",method=\"{method}\",status_class=\"{class}\"}} {v}\n"
+                    "gateos_http_requests_total{{route=\"{route}\",method=\"{method}\",status_class=\"{class}\"}} {v}\n"
                 ));
             }
         }
@@ -242,7 +242,7 @@ impl Metrics {
             let parts: Vec<&str> = k.split('\u{1f}').collect();
             if let [namespace, outcome] = parts[..] {
                 out.push_str(&format!(
-                    "stein_gate_mcp_tool_calls_total{{tool_namespace=\"{namespace}\",outcome=\"{outcome}\"}} {v}\n"
+                    "gateos_mcp_tool_calls_total{{tool_namespace=\"{namespace}\",outcome=\"{outcome}\"}} {v}\n"
                 ));
             }
         }
@@ -251,14 +251,14 @@ impl Metrics {
             let parts: Vec<&str> = k.split('\u{1f}').collect();
             if let [namespace, kind] = parts[..] {
                 out.push_str(&format!(
-                    "stein_gate_mcp_tool_errors_total{{tool_namespace=\"{namespace}\",error_kind=\"{kind}\"}} {v}\n"
+                    "gateos_mcp_tool_errors_total{{tool_namespace=\"{namespace}\",error_kind=\"{kind}\"}} {v}\n"
                 ));
             }
         }
         for entry in &self.upstream_requests_total {
             let (k, v) = (entry.key(), entry.value().load(Ordering::Relaxed));
             out.push_str(&format!(
-                "stein_gate_mcp_upstream_requests_total{{outcome=\"{k}\"}} {v}\n"
+                "gateos_mcp_upstream_requests_total{{outcome=\"{k}\"}} {v}\n"
             ));
         }
 
@@ -268,14 +268,14 @@ impl Metrics {
             let parts: Vec<&str> = k.split('\u{1f}').collect();
             if let [route, method] = parts[..] {
                 out.push_str(&format!(
-                    "stein_gate_http_request_duration_seconds_sum{{route=\"{route}\",method=\"{method}\"}} {:.3}\n",
+                    "gateos_http_request_duration_seconds_sum{{route=\"{route}\",method=\"{method}\"}} {:.3}\n",
                     v as f64 / 1000.0
                 ));
             }
         }
         out.push_str(&self.render_histogram(
             &self.http_duration_bucket,
-            "stein_gate_http_request_duration_seconds_bucket",
+            "gateos_http_request_duration_seconds_bucket",
             &[],
         ));
         // Tool duration: sum per namespace, then cumulative buckets.
@@ -284,14 +284,14 @@ impl Metrics {
             let parts: Vec<&str> = k.split('\u{1f}').collect();
             if let [namespace] = parts[..] {
                 out.push_str(&format!(
-                    "stein_gate_mcp_tool_duration_seconds_sum{{tool_namespace=\"{namespace}\"}} {:.6}\n",
+                    "gateos_mcp_tool_duration_seconds_sum{{tool_namespace=\"{namespace}\"}} {:.6}\n",
                     v as f64 / 1_000_000.0
                 ));
             }
         }
         out.push_str(&self.render_histogram(
             &self.tool_duration_bucket,
-            "stein_gate_mcp_tool_duration_seconds_bucket",
+            "gateos_mcp_tool_duration_seconds_bucket",
             &["tool_namespace"],
         ));
         out
@@ -435,13 +435,13 @@ mod tests {
         m.record_tool_call(ToolCallOutcome::Success);
         let text = m.render();
         for name in [
-            "stein_gate_http_requests_total",
-            "stein_gate_http_request_duration_seconds",
-            "stein_gate_mcp_tool_calls_total",
-            "stein_gate_mcp_tool_duration_seconds",
-            "stein_gate_mcp_tool_errors_total",
-            "stein_gate_mcp_connections_active",
-            "stein_gate_mcp_upstream_requests_total",
+            "gateos_http_requests_total",
+            "gateos_http_request_duration_seconds",
+            "gateos_mcp_tool_calls_total",
+            "gateos_mcp_tool_duration_seconds",
+            "gateos_mcp_tool_errors_total",
+            "gateos_mcp_connections_active",
+            "gateos_mcp_upstream_requests_total",
         ] {
             assert!(
                 text.contains(&format!("# TYPE {name} ")),
@@ -449,13 +449,13 @@ mod tests {
             );
         }
         assert!(
-            text.contains("stein_gate_http_requests_total{route=\"/api/v1/connections/:id\",method=\"GET\",status_class=\"2xx\"} 1")
+            text.contains("gateos_http_requests_total{route=\"/api/v1/connections/:id\",method=\"GET\",status_class=\"2xx\"} 1")
         );
-        assert!(text.contains("stein_gate_http_request_duration_seconds_bucket{route=\"/api/v1/connections/:id\",method=\"GET\",le=\"0.05\"} 1"));
+        assert!(text.contains("gateos_http_request_duration_seconds_bucket{route=\"/api/v1/connections/:id\",method=\"GET\",le=\"0.05\"} 1"));
         assert!(text.contains(
-            "stein_gate_mcp_tool_calls_total{tool_namespace=\"unresolved\",outcome=\"success\"} 1"
+            "gateos_mcp_tool_calls_total{tool_namespace=\"unresolved\",outcome=\"success\"} 1"
         ));
-        assert!(text.contains("stein_gate_http_requests_inflight 0"));
+        assert!(text.contains("gateos_http_requests_inflight 0"));
     }
 
     #[test]
@@ -480,11 +480,11 @@ mod tests {
         m.record_tool_error(hostile, "upstream_timeout");
         let text = m.render();
         assert!(text.contains(
-            "stein_gate_mcp_tool_calls_total{tool_namespace=\"some_connection__search_____with-arguments\""
+            "gateos_mcp_tool_calls_total{tool_namespace=\"some_connection__search_____with-arguments\""
         ));
-        assert!(text.contains("stein_gate_mcp_tool_errors_total{tool_namespace=\"some_connection__search_____with-arguments\",error_kind=\"upstream_timeout\"} 1"));
-        assert!(text.contains("# TYPE stein_gate_mcp_tool_duration_seconds histogram"));
-        assert!(text.contains("stein_gate_mcp_tool_duration_seconds_bucket{tool_namespace=\"some_connection__search_____with-arguments\",le=\"0.5\"} 1"));
+        assert!(text.contains("gateos_mcp_tool_errors_total{tool_namespace=\"some_connection__search_____with-arguments\",error_kind=\"upstream_timeout\"} 1"));
+        assert!(text.contains("# TYPE gateos_mcp_tool_duration_seconds histogram"));
+        assert!(text.contains("gateos_mcp_tool_duration_seconds_bucket{tool_namespace=\"some_connection__search_____with-arguments\",le=\"0.5\"} 1"));
         assert!(!text.contains("\u{1f680}"));
     }
 
@@ -496,9 +496,9 @@ mod tests {
         m.set_connections_active(7);
         let text = m.render();
         assert!(
-            text.contains("stein_gate_mcp_upstream_requests_total{outcome=\"timeout\"} 1")
-                && text.contains("stein_gate_mcp_upstream_requests_total{outcome=\"success\"} 1")
+            text.contains("gateos_mcp_upstream_requests_total{outcome=\"timeout\"} 1")
+                && text.contains("gateos_mcp_upstream_requests_total{outcome=\"success\"} 1")
         );
-        assert!(text.contains("stein_gate_mcp_connections_active 7"));
+        assert!(text.contains("gateos_mcp_connections_active 7"));
     }
 }

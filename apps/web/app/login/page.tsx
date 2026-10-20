@@ -10,7 +10,7 @@ export default function LoginPage() {
     <div className="flex min-h-dvh flex-col items-center justify-center px-4 py-10">
       <LoginForm />
       <footer className="mt-10 text-xs text-subtle">
-        Stein-Gate · v0.1.0
+        GateOS · v0.1.0
       </footer>
     </div>
   );

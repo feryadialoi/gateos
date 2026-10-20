@@ -1,5 +1,5 @@
 //! Client-app authorization grants: the downstream OAuth 2.1 layer that lets
-//! MCP clients (coding agents) sign in via the user's Stein-Gate SSO session
+//! MCP clients (coding agents) sign in via the user's GateOS SSO session
 //! — browser consent, dynamic registration, code exchange, refresh rotation,
 //! revocation. Security-sensitive: hashes at rest throughout, no raw tokens.
 
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Prefix distinguishing client-app OAuth tokens from static gateway
 /// credentials (both resolve through /mcp).
-pub const CLIENT_TOKEN_PREFIX: &str = "sgm_";
+pub const CLIENT_TOKEN_PREFIX: &str = "gom_";
 pub const REFRESH_PREFIX: &str = "sgmr_";
 /// Access token lifetime for client-app grants.
 const ACCESS_TTL_SECS: i64 = 30 * 24 * 3600; // 30 days
@@ -204,15 +204,18 @@ pub struct FlowRow {
     pub code_hash: Option<String>,
 }
 
-pub async fn create_flow(
-    pool: &PgPool,
-    client_id: &str,
-    redirect_uri: &str,
-    state: &str,
-    code_challenge: &str,
-    scopes: &str,
-    ttl: std::time::Duration,
-) -> Result<Uuid, ClientAuthError> {
+/// Parameters of a fresh authorization flow (avoids an over-long positional
+/// signature).
+pub struct FlowRequest<'a> {
+    pub client_id: &'a str,
+    pub redirect_uri: &'a str,
+    pub run_state: &'a str,
+    pub code_challenge: &'a str,
+    pub scopes: &'a str,
+    pub ttl: std::time::Duration,
+}
+
+pub async fn create_flow(pool: &PgPool, request: FlowRequest<'_>) -> Result<Uuid, ClientAuthError> {
     // Opportunistic cleanup of expired flows keeps the table tiny.
     let _ = sqlx::query("DELETE FROM mcp_client_auth_flows WHERE expires_at < now()")
         .execute(pool)
@@ -223,18 +226,19 @@ pub async fn create_flow(
          (client_id_text, redirect_uri, run_state, code_challenge, scopes, expires_at) \
          VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING id",
     )
-    .bind(client_id)
-    .bind(redirect_uri)
-    .bind(state)
-    .bind(code_challenge)
-    .bind(scopes)
-    .bind(ttl.as_secs() as f64)
+    .bind(request.client_id)
+    .bind(request.redirect_uri)
+    .bind(request.run_state)
+    .bind(request.code_challenge)
+    .bind(request.scopes)
+    .bind(request.ttl.as_secs() as f64)
     .fetch_one(pool)
     .await?;
     Ok(id)
 }
 
-/// Associates a flow with the consenting user and issues the authorization code.
+/// Associates a flow with the consenting user and issues the authorization
+/// code.
 pub async fn issue_code(
     pool: &PgPool,
     flow_id: Uuid,
@@ -446,7 +450,8 @@ pub async fn list_grants_for_owner(
     user_id: Uuid,
 ) -> Result<Vec<GrantView>, ClientAuthError> {
     let rows = sqlx::query_as::<_, GrantView>(
-        "SELECT id, client_name, scopes, created_at, expires_at, last_used_at, revoked_at \
+        "SELECT id, client_name, scopes, created_at, expires_at, \
+                last_used_at, revoked_at \
          FROM mcp_client_grants WHERE user_id = $1 ORDER BY created_at DESC",
     )
     .bind(user_id)

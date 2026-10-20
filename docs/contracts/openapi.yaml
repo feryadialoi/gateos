@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: Stein-Gate Management API
+  title: GateOS Management API
   version: 0.1.0
   description: >
-    Management API for the Stein-Gate MCP gateway. Authenticated with an HttpOnly
+    Management API for the GateOS MCP gateway. Authenticated with an HttpOnly
     session cookie issued by the Google OIDC flow. The MCP protocol endpoint /mcp
     is described separately (Bearer gateway credentials, MCP JSON-RPC).
 servers:
@@ -651,7 +651,7 @@ components:
           properties:
             token:
               type: string
-              description: Full raw token (sg_…); returned only here, never again
+              description: Full raw token (go_…); returned only here, never again
     NamespacedTool:
       type: object
       required: [gateway_tool_name, connection_id, connection_slug, tool_name, description]

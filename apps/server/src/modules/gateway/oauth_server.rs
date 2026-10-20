@@ -1,6 +1,6 @@
 //! /mcp downstream OAuth 2.1 authorization server (MCP auth framework):
 //! protected-resource + AS metadata, dynamic client registration, browser
-//! consent through the user's Stein-Gate SSO session, token exchange and
+//! consent through the user's GateOS SSO session, token exchange and
 //! refresh. SECURITY-SENSITIVE.
 
 use std::time::Duration;
@@ -99,16 +99,21 @@ fn browser_authorize_url(state: &AppState) -> String {
 // ---------------------------------------------------------------------------
 
 pub async fn protected_resource_metadata(State(state): State<AppState>) -> Response {
+    let resource = public_mcp_url(&state);
+    resource_metadata(state, resource).into_response()
+}
+
+fn resource_metadata(state: AppState, resource: String) -> impl IntoResponse {
+    let authorization_servers = serde_json::json!([public_issuer(&state)]);
     (
         StatusCode::OK,
         Json(serde_json::json!({
-            "resource": public_mcp_url(&state),
-            "authorization_servers": [public_issuer(&state)],
+            "resource": resource,
+            "authorization_servers": authorization_servers,
             "scopes_supported": ["mcp"],
             "bearer_methods_supported": ["header"],
         })),
     )
-        .into_response()
 }
 
 pub async fn authorization_server_metadata(State(state): State<AppState>) -> Response {
@@ -245,12 +250,14 @@ pub async fn authorize(
 
     let flow_id = match clientauth::create_flow(
         &state.pool,
-        &q.client_id,
-        &q.redirect_uri,
-        &state_param,
-        &q.code_challenge,
-        &scopes,
-        FLOW_TTL,
+        clientauth::FlowRequest {
+            client_id: &q.client_id,
+            redirect_uri: &q.redirect_uri,
+            run_state: &state_param,
+            code_challenge: &q.code_challenge,
+            scopes: &scopes,
+            ttl: FLOW_TTL,
+        },
     )
     .await
     {
@@ -303,7 +310,9 @@ pub async fn approve(
         return Err(ApiError::not_found());
     }
 
-    let code = clientauth::issue_code(&state.pool, flow_id, user.user_id).await?;
+    let code = clientauth::issue_code(&state.pool, flow_id, user.user_id)
+        .await
+        .map_err(ApiError::from)?;
 
     crate::modules::audit::record(
         &state.pool,
@@ -311,7 +320,9 @@ pub async fn approve(
         "client_app.authorized",
         Some("client_app"),
         Some(user.user_id),
-        serde_json::json!({ "scopes": flow.scopes, "redirect_uri": flow.redirect_uri }),
+        serde_json::json!({
+            "scopes": flow.scopes,
+        }),
     )
     .await;
 

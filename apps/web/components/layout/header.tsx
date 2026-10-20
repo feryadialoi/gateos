@@ -22,7 +22,7 @@ function titleFor(pathname: string) {
   const match = titles.find(([prefix]) => pathname === prefix);
   if (match) return match[1];
   if (pathname.startsWith("/connections/")) return "Connection";
-  return "Stein-Gate";
+  return "GateOS";
 }
 
 export function Header() {

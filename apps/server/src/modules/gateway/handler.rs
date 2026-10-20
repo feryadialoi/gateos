@@ -58,6 +58,11 @@ fn rpc_response(response: OutboundResponse, session_header: Option<String>) -> R
     response
 }
 
+fn metadata_url_for(state: &AppState) -> String {
+    let base = state.config.public_mcp_base_url.trim_end_matches('/');
+    format!("{base}/.well-known/oauth-protected-resource/mcp")
+}
+
 /// 401 with the RFC 6750 + MCP auth-framework challenge: agents discover the
 /// protected-resource metadata here and complete the browser-consented OAuth
 /// flow instead of pasting static tokens.
@@ -69,11 +74,10 @@ fn unauthorized_response(state: &AppState) -> Response {
         })),
     )
         .into_response();
-    let prm = format!(
-        "{}/.well-known/oauth-protected-resource/mcp",
-        state.config.public_mcp_base_url.trim_end_matches('/')
+    let challenge = format!(
+        "Bearer resource_metadata=\"{}\", scope=\"mcp\"",
+        metadata_url_for(state)
     );
-    let challenge = format!("Bearer resource_metadata=\"{prm}\", scope=\"mcp\"");
     if let Ok(value) = header::HeaderValue::from_str(&challenge) {
         response
             .headers_mut()
@@ -90,8 +94,12 @@ fn bad_request(message: String) -> Response {
         .into_response()
 }
 
-/// POST /mcp — all JSON-RPC traffic.
-pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+/// POST /mcp — all JSON-RPC traffic (global endpoint).
+pub async fn post_mcp(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     // ---- 1) Origin validation (DNS-rebinding mitigation; 403 per spec).
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     if origin.is_some_and(|origin| !origin_allowed(&state, origin)) {
@@ -146,8 +154,8 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
         Err(e) => return bad_request(format!("malformed JSON-RPC message: {e}")),
     };
 
-    // ---- 6) Session validation: every non-initialize request requires a live
-    // Mcp-Session-Id bound to the same owner as the presented credential.
+    // ---- 6) Session validation: every non-initialize request requires a
+    // live Mcp-Session-Id bound to the same owner as the presented credential.
     if message.method != "initialize" {
         let valid = session_id_from(&headers)
             .and_then(|sid| state.core.sessions.get(&sid))
@@ -175,12 +183,66 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
     }
 }
 
-/// GET /mcp — we offer no standalone SSE stream (no server-initiated messages).
-pub async fn get_mcp() -> Response {
-    StatusCode::METHOD_NOT_ALLOWED.into_response()
+/// GET /mcp (streamable HTTP SSE stream) — we send no
+/// server-initiated protocol messages, but the stream itself must exist:
+/// agents like opencode open it after the token exchange and treat a 405 -
+/// 200 keepalive stream - as fatal. Unauthenticated callers get the 401
+/// OAuth challenge (agents start the flow from it).
+pub async fn get_mcp(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    // 1) Bearer authentication (oauth challenge on failure).
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let caller = match bearer {
+        Some(token) => match resolve_caller(&state, token).await {
+            Ok(Some(caller)) => caller,
+            Ok(None) => return unauthorized_response(&state),
+            Err(e) => return e.into_response(),
+        },
+        None => return unauthorized_response(&state),
+    };
+
+    // 2) The stream continues an established session (owner bound);
+    //    without one, GET has no protocol meaning.
+    let session_ok = session_id_from(&headers)
+        .and_then(|sid| state.core.sessions.get(&sid))
+        .map(|session| session.owner_user_id == caller.user_id)
+        .unwrap_or(false);
+    if !session_ok {
+        return bad_request("missing, expired, or unknown Mcp-Session-Id".into());
+    }
+
+    // 4) Keepalive-only SSE stream until the client disconnects.
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::convert::Infallible>>(8);
+    tokio::spawn(async move {
+        let mut keepalive = tokio::time::interval(std::time::Duration::from_secs(15));
+        keepalive.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            keepalive.tick().await;
+            if tx
+                .send(Ok(Bytes::from_static(b": keepalive\n\n")))
+                .await
+                .is_err()
+            {
+                break; // client disconnected
+            }
+        }
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header(header::CACHE_CONTROL, "no-cache")
+        .body(axum::body::Body::from_stream(
+            tokio_stream::wrappers::ReceiverStream::new(rx),
+        ))
+        .expect("static SSE response shape")
 }
 
-/// DELETE /mcp — terminate the protocol session.
+/// DELETE /mcp — terminate the protocol session. The Mcp-Session-Id is a
+/// random secret bound to its owner, so it is itself the capability.
 pub async fn delete_mcp(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let removed = session_id_from(&headers)
         .map(|id| state.core.sessions.remove(&id))
@@ -357,7 +419,7 @@ async fn handle_initialize(
     let result = serde_json::json!({
         "protocolVersion": chosen,
         "capabilities": { "tools": { "listChanged": false } },
-        "serverInfo": { "name": "stein-gate", "version": env!("CARGO_PKG_VERSION") }
+        "serverInfo": { "name": "gateos", "version": env!("CARGO_PKG_VERSION") }
     });
     DispatchResult::Response(rpc_response(
         OutboundResponse::success(id, result),
@@ -370,36 +432,33 @@ async fn handle_tools_list(
     caller: &AuthedCaller,
     id: Option<IdValue>,
 ) -> DispatchResult {
-    // Live-first aggregation with snapshot fallback per connection.
-    match state
+    let entries: Vec<Value> = match state
         .connections
         .gateway_visible_tools(caller.user_id)
         .await
     {
-        Ok(tools) => {
-            let tool_entries: Vec<Value> = tools
-                .iter()
-                .map(|tool| {
-                    serde_json::json!({
-                        "name": tool.gateway_tool_name,
-                        "title": tool.title,
-                        "description": tool.description,
-                        "inputSchema": tool.input_schema,
-                    })
+        Ok(tools) => tools
+            .iter()
+            .map(|tool| {
+                serde_json::json!({
+                    "name": tool.gateway_tool_name,
+                    "title": tool.title,
+                    "description": tool.description,
+                    "inputSchema": tool.input_schema,
                 })
-                .collect();
-            DispatchResult::Response(rpc_response(
-                OutboundResponse::success(id, serde_json::json!({ "tools": tool_entries })),
-                None,
-            ))
-        }
+            })
+            .collect(),
         Err(e) => {
             state.metrics.record_tool_call(ToolCallOutcome::Error);
-            DispatchResult::Error(RpcError::internal_data(format!(
+            return DispatchResult::Error(RpcError::internal_data(format!(
                 "failed to aggregate tools: {e}"
-            )))
+            )));
         }
-    }
+    };
+    DispatchResult::Response(rpc_response(
+        OutboundResponse::success(id, serde_json::json!({ "tools": entries })),
+        None,
+    ))
 }
 
 async fn handle_tools_call(
@@ -427,36 +486,37 @@ async fn handle_tools_call(
     };
 
     // Resolve the namespaced tool strictly within the caller's own connections.
-    let (connection, upstream_tool) = match state
-        .connections
-        .resolve_gateway_tool(caller.user_id, requested_name)
-        .await
-    {
-        Ok(Some(pair)) => pair,
-        Ok(None) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Rejected);
-            state.metrics.record_tool_error(
-                crate::platform::metrics::UNRESOLVED_NAMESPACE,
-                "unknown_tool",
-            );
-            return DispatchResult::Error(RpcError::tool_execution(format!(
-                "unknown tool: {requested_name}"
-            )));
-        }
-        Err(_) => {
-            state.metrics.record_tool_call(ToolCallOutcome::Rejected);
-            state.metrics.record_tool_error(
-                crate::platform::metrics::UNRESOLVED_NAMESPACE,
-                "resolution_failed",
-            );
-            return DispatchResult::Error(RpcError::internal_data(format!(
-                "tool resolution failed: {requested_name}"
-            )));
-        }
-    };
+    let (connection, upstream_tool) =
+        match state
+            .connections
+            .resolve_gateway_tool(caller.user_id, requested_name)
+            .await
+        {
+            Ok(Some(pair)) => (pair.0, pair.1),
+            Ok(None) => {
+                state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+                state.metrics.record_tool_error(
+                    crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                    "unknown_tool",
+                );
+                return DispatchResult::Error(RpcError::tool_execution(format!(
+                    "unknown tool: {requested_name}"
+                )));
+            }
+            Err(_) => {
+                state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+                state.metrics.record_tool_error(
+                    crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                    "resolution_failed",
+                );
+                return DispatchResult::Error(RpcError::internal_data(format!(
+                    "tool resolution failed: {requested_name}"
+                )));
+            }
+        };
 
-    // Bounded telemetry namespace: the connection slug, never the raw tool
-    // name, the connection id, or the call arguments (PLAN §7/§15).
+    // Bounded telemetry namespace: the connection slug — never the raw tool
+    // name, ids, or call arguments (PLAN §7/§15). Unbounded keys do not exist.
     let tool_namespace = crate::modules::connections::domain::sanitize_tool_part(&connection.slug);
     let span = crate::platform::telemetry::tool_execution_span(&tool_namespace, &upstream_tool);
 
@@ -514,18 +574,21 @@ async fn handle_tools_call(
             state
                 .metrics
                 .record_tool_call_in(&tool_namespace, ToolCallOutcome::Success);
+            let result_json =
+                serde_json::to_value(&result).unwrap_or_else(|_| serde_json::json!({}));
             crate::modules::audit::record(
                 &state.pool,
                 Some(caller.user_id),
                 "gateway.tool_executed",
                 Some("connection"),
                 Some(connection.id),
-                serde_json::json!({ "tool": upstream_tool, "ok": true, "via": caller.via }),
+                serde_json::json!({
+                    "tool": upstream_tool, "ok": true, "via": caller.via,
+                    "public_name": null,
+                }),
             )
             .await;
             span.record("outcome", "success");
-            let result_json =
-                serde_json::to_value(&result).unwrap_or_else(|_| serde_json::json!({}));
             DispatchResult::Response(rpc_response(
                 OutboundResponse::success(id, result_json),
                 None,
@@ -544,7 +607,9 @@ async fn handle_tools_call(
                 "gateway.tool_executed",
                 Some("connection"),
                 Some(connection.id),
-                serde_json::json!({ "tool": upstream_tool, "ok": false, "via": caller.via }),
+                serde_json::json!({
+                    "tool": upstream_tool, "ok": false, "via": caller.via,
+                }),
             )
             .await;
             span.record("outcome", "error");

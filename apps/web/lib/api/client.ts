@@ -30,6 +30,7 @@ export class ApiError extends Error {
 type RequestInit = {
   body?: unknown;
   query?: Record<string, string | number | null | undefined>;
+  headers?: Record<string, string>;
   signal?: AbortSignal;
 };
 
@@ -72,7 +73,10 @@ export async function request<T>(
 
   const res = await fetch(buildUrl(path, init?.query), {
     method,
-    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers: {
+      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     signal: init?.signal,
     credentials: "same-origin",

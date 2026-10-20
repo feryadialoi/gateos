@@ -27,7 +27,7 @@ impl CredentialEncryption {
             .map(|raw| crate::platform::crypto::CryptoKeys::parse(raw, &cfg.key_id))
             .transpose()
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| "STEIN_GATE_ENCRYPTION_KEY is not configured".to_string())?;
+            .ok_or_else(|| "GATEOS_ENCRYPTION_KEY is not configured".to_string())?;
         Ok(Self { keys })
     }
 
@@ -130,7 +130,7 @@ impl GatewayCredentialService {
     }
 
     /// Creates a new credential; the raw token is returned exactly once.
-    pub async fn create(
+    pub async fn create_credential(
         &self,
         owner_user_id: Uuid,
         name: &str,
@@ -144,7 +144,7 @@ impl GatewayCredentialService {
         }
 
         // 256-bit CSPRNG token; stored only as SHA-256 (ADR-0002).
-        let token = crate::platform::crypto::generate_token("sg_");
+        let token = crate::platform::crypto::generate_token("go_");
         let token_hash = crate::platform::crypto::hash_token(&token);
         let token_prefix = crate::platform::crypto::token_prefix(&token);
 
@@ -162,6 +162,17 @@ impl GatewayCredentialService {
         .await?;
 
         Ok((credential, token))
+    }
+
+    /// Back-compat alias for the global (unscoped) creation path.
+    pub async fn create(
+        &self,
+        owner_user_id: Uuid,
+        name: &str,
+        expires_at: Option<time::OffsetDateTime>,
+    ) -> Result<(GatewayCredential, String), GatewayCredentialsError> {
+        self.create_credential(owner_user_id, name, expires_at)
+            .await
     }
 
     pub async fn list_for_owner(

@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Stein-Gate",
-    template: "%s · Stein-Gate",
+    default: "GateOS",
+    template: "%s · GateOS",
   },
   description:
     "Multi-user MCP gateway. Connect MCP servers, discover their tools, and hand out scoped gateway credentials.",

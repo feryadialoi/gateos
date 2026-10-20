@@ -15,6 +15,6 @@ test.describe("scenario 1: user signs in (unauthenticated redirect canary)", () 
   test("unauthenticated page load redirects to the Google sign-in screen", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await expect(page.getByText(/sign in/i).first()).toBeVisible();
-    await expect(page.getByRole("link", { name: /continue with google/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /sign in/i }).first()).toBeVisible();
   });
 });

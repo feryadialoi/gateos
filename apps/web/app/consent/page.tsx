@@ -56,7 +56,7 @@ function ConsentBody() {
 
   const router = useRouter();
   const approve = useMutation({
-    mutationFn: (flowId: string) => api.approveConnectedApp(flowId),
+    mutationFn: ({ flowId }: { flowId: string }) => api.approveConnectedApp(flowId),
     onSuccess: (result) => {
       toast.success("Approved — redirecting back to the client…");
       window.location.href = result.redirect_url;
@@ -99,14 +99,14 @@ function ConsentBody() {
       <RequestStep
         consent={info.data}
         approving={approve.isPending}
-        onApprove={() => approve.mutate(info.data.flow_id)}
+        onApprove={() => approve.mutate({ flowId: info.data.flow_id })}
         onDeny={() => {
           toast.error("Request declined");
           router.push("/connections");
         }}
       />
     );
-  }, [initialError, authzId, info, approve]);
+  }, [initialError, authzId, info, approve, router]);
 
   return (
     <>{body}</>
@@ -134,7 +134,7 @@ function RequestStep({
         <CardTitle>Connect an MCP client</CardTitle>
         <CardDescription>
           <span className="font-medium text-fg">{consent.client_name}</span> wants to
-          execute tools from your connections through Stein-Gate.
+          execute tools from your connections through GateOS.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -155,7 +155,7 @@ function RequestStep({
           </div>
         </dl>
         <p className="mb-5 text-[12px] text-subtle">
-          Approving issues tokens bound to your Stein-Gate account. Revoke any time
+          Approving issues tokens bound to your GateOS account. Revoke any time
           under Gateway → Connected apps.
         </p>
         <div className="grid grid-cols-2 gap-2">
@@ -163,7 +163,10 @@ function RequestStep({
             <X />
             Deny
           </Button>
-          <Button disabled={approving} onClick={onApprove}>
+          <Button
+            disabled={approving}
+            onClick={() => onApprove()}
+          >
             {approving ? <Spinner /> : <Check />}
             Approve
           </Button>
@@ -208,7 +211,7 @@ function ErrorRequest({ message }: { message: string }) {
       </CardHeader>
       <CardContent>
         <Button variant="secondary" className="w-full">
-          <Link href="/connections">Back to Stein-Gate</Link>
+          <Link href="/connections">Back to GateOS</Link>
         </Button>
       </CardContent>
     </>
