@@ -37,8 +37,8 @@ services:
       GATEOS_ENVIRONMENT: production
       GATEOS_DATABASE_URL: postgres://gateos:${POSTGRES_PASSWORD:-gateos_dev_password}@postgres:5432/gateos
       GATEOS_BIND_ADDR: 0.0.0.0:8080
-      GATEOS_BROWSER_BASE_URL: ${GATEOS_BROWSER_BASE_URL:-http://localhost:3000}
-      GATEOS_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:-http://localhost:8080}
+      GATEOS_BROWSER_BASE_URL: ${GATEOS_BROWSER_BASE_URL:-http://127.0.0.1:4300}
+      GATEOS_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:-http://127.0.0.1:8180}
       GATEOS_GOOGLE_CLIENT_ID: ${GATEOS_GOOGLE_CLIENT_ID:?set in .env}
       GATEOS_GOOGLE_CLIENT_SECRET: ${GATEOS_GOOGLE_CLIENT_SECRET:?set in .env}
       GATEOS_ENCRYPTION_KEY: ${GATEOS_ENCRYPTION_KEY:?set in .env}
@@ -48,7 +48,7 @@ services:
       GATEOS_LOG_LEVEL: ${GATEOS_LOG_LEVEL:-info}
       GATEOS_LOG_FORMAT: ${GATEOS_LOG_FORMAT:-text}
     ports:
-      - "8080:8080"
+      - "8180:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,10 +65,10 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       NEXT_PUBLIC_API_PROXY_HOST: http://server:8080
-      NEXT_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:-http://localhost:8080}
+      NEXT_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:-http://127.0.0.1:8180}
       NEXT_PUBLIC_USE_MOCKS: "false"
     ports:
-      - "3000:3000"
+      - "4300:3000"
     depends_on:
       - server
 

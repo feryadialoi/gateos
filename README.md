@@ -25,11 +25,11 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
 docker compose up -d postgres              # PostgreSQL on host port 15432
 cp .env.example apps/server/.env           # set GATEOS_ENCRYPTION_KEY (openssl rand -base64 32)
 make backend                               # http://127.0.0.1:8180, migrations run at boot
-cd apps/web && npm install && npm run dev  # http://localhost:4300, proxies /api/v1 + /auth
+cd apps/web && npm install && npm run dev  # http://127.0.0.1:4300, proxies /api/v1 + /auth
 ```
 
 Google SSO: set `GATEOS_GOOGLE_CLIENT_ID` / `GATEOS_GOOGLE_CLIENT_SECRET`
-(redirect URI `http://localhost:4300/auth/google/callback`).
+(redirect URI `http://127.0.0.1:4300/auth/google/callback`).
 
 Production deployment: `docs/deployment.md`.
 
@@ -41,7 +41,7 @@ Create a credential in the web UI (`/gateway`), then point your MCP client at it
 {
   "mcpServers": {
     "gateos": {
-      "url": "http://localhost:8180/mcp",
+      "url": "http://127.0.0.1:8180/mcp",
       "headers": { "Authorization": "Bearer go_xxx..." }
     }
   }

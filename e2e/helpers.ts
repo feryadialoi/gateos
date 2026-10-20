@@ -4,8 +4,8 @@ import type { APIRequestContext, APIResponse } from "@playwright/test";
 export type { APIRequestContext, APIResponse };
 import { test as base, expect } from "@playwright/test";
 
-export const WEB_BASE = process.env.E2E_WEB_BASE ?? "http://localhost:3000";
-export const SERVER_BASE = process.env.E2E_MCP_BASE ?? "http://localhost:8080";
+export const WEB_BASE = process.env.E2E_WEB_BASE ?? "http://127.0.0.1:4300";
+export const SERVER_BASE = process.env.E2E_MCP_BASE ?? "http://127.0.0.1:8180";
 
 export const SESSION_COOKIE = "go_session";
 const SMOKE_TOKEN_FILE = "/tmp/smoke_session_token";
@@ -65,7 +65,7 @@ export async function makeAuthedContext(
     return null;
   }
   if (!(await webIsUp())) {
-    skip("web app not reachable at http://localhost:3000 — is the stack running?");
+    skip("web app not reachable at http://127.0.0.1:4300 — is the stack running?");
     return null;
   }
   return playwright.request.newContext({

@@ -32,7 +32,7 @@ services:
       GATEOS_LOG_LEVEL: info
       GATEOS_LOG_FORMAT: json
     ports:
-      - "8080:8080"
+      - "8180:8080"
     depends_on:
       postgres:
         condition: service_healthy
@@ -50,7 +50,7 @@ services:
       NEXT_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:?set in .env}
       NEXT_PUBLIC_USE_MOCKS: "false"
     ports:
-      - "3000:3000"
+      - "4300:3000"
     depends_on:
       - server
 

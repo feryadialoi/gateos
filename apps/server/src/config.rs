@@ -86,10 +86,10 @@ impl Config {
                     errors.push(format!(
                         "GATEOS_BROWSER_BASE_URL is not a valid URL: {e}"
                     ));
-                    Url::parse("http://localhost:4300").expect("static url")
+                    Url::parse("http://127.0.0.1:4300").expect("static url")
                 }
             },
-            None => Url::parse("http://localhost:4300").expect("static url"),
+            None => Url::parse("http://127.0.0.1:4300").expect("static url"),
         };
 
         let session_ttl = env_var("SESSION_TTL_SECS")
@@ -97,7 +97,7 @@ impl Config {
             .unwrap_or(604_800);
 
         let public_mcp_base_url =
-            env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://localhost:8180".into());
+            env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://127.0.0.1:8180".into());
 
         let allow_private_networks = env_var("ALLOW_PRIVATE_NETWORKS")
             .map(|v| v == "true" || v == "1")

@@ -13,7 +13,7 @@ export async function SignedInRedirect() {
   if (!cookieHeader) return null;
 
   const backend =
-    process.env.NEXT_PUBLIC_API_PROXY_HOST ?? "http://localhost:8180";
+    process.env.NEXT_PUBLIC_API_PROXY_HOST ?? "http://127.0.0.1:8180";
   let signedIn = false;
   try {
     const res = await fetch(`${backend}/api/v1/me`, {

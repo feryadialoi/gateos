@@ -227,7 +227,7 @@ type Token = [Tone, string];
 
 function snippetLines(): Token[][] {
   const mcpBaseUrl =
-    process.env.NEXT_PUBLIC_MCP_BASE_URL ?? "http://localhost:8180";
+    process.env.NEXT_PUBLIC_MCP_BASE_URL ?? "http://127.0.0.1:8180";
   return [
     [["p", "{"]],
     [["p", '  "'], ["k", "mcpServers"], ["p", '": {']],

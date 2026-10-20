@@ -141,10 +141,17 @@ export function GatewayPage() {
   );
 }
 
+function mcpEndpoint(): string {
+  const configured = process.env.NEXT_PUBLIC_MCP_BASE_URL;
+  if (configured) return `${configured.replace(/\/+$/, "")}/mcp`;
+  if (typeof window === "undefined") return "http://127.0.0.1:8180/mcp";
+  const { protocol, hostname, port } = window.location;
+  if (port === "4300") return `${protocol}//${hostname}:8180/mcp`;
+  return `${protocol}//${hostname}${port ? `:${port}` : ""}/mcp`;
+}
+
 function EndpointCard() {
-  const dev = "http://localhost:8080/mcp";
-  // The deployment host is filled in by the operator; localhost is the
-  // documented default for development.
+  const dev = mcpEndpoint();
   return (
     <Card>
       <CardHeader>
@@ -165,7 +172,7 @@ function ConnectClientCard() {
   const config = `{
   "mcpServers": {
     "gateos": {
-      "url": "http://localhost:8080/mcp",
+      "url": "${mcpEndpoint()}",
       "headers": {
         "Authorization": "Bearer go_..."
       }

@@ -8,7 +8,7 @@ import { test, expect, webIsUp } from "./helpers";
 test.describe("scenario 1: user signs in (unauthenticated redirect canary)", () => {
   test.beforeAll(async ({}, testInfo) => {
     if (!(await webIsUp())) {
-      testInfo.skip(true, "web app not reachable at http://localhost:3000 — is the stack running?");
+      testInfo.skip(true, "web app not reachable at http://127.0.0.1:4300 — is the stack running?");
     }
   });
 
