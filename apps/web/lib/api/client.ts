@@ -5,21 +5,11 @@ import type {
   Connection,
   ConnectionInput,
   CapabilitySnapshot,
-  EligibleCapability,
   GatewayCredential,
   GatewayCredentialCreated,
   NamespacedTool,
   TestResult,
   User,
-  VirtualCredentialCreated,
-  VirtualMappingInput,
-  VirtualMappingUpdate,
-  VirtualServer,
-  VirtualServerHealth,
-  VirtualServerInput,
-  VirtualServerMapping,
-  VirtualServerUpdate,
-  VirtualServerValidation,
 } from "@/lib/api/types";
 
 /** True when the app is running against the in-memory contract mock. */
@@ -40,7 +30,6 @@ export class ApiError extends Error {
 type RequestInit = {
   body?: unknown;
   query?: Record<string, string | number | null | undefined>;
-  headers?: Record<string, string>;
   signal?: AbortSignal;
 };
 
@@ -83,10 +72,7 @@ export async function request<T>(
 
   const res = await fetch(buildUrl(path, init?.query), {
     method,
-    headers: {
-      ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
-      ...init?.headers,
-    },
+    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     signal: init?.signal,
     credentials: "same-origin",
@@ -152,10 +138,8 @@ export const api = {
   /* --- SSO consent for client apps --- */
   getConnectedAppInfo: (id: string) =>
     request<ConnectedAppConsent>("GET", `/api/v1/client-apps/${id}`),
-  approveConnectedApp: (id: string, virtualServerId?: string | null) =>
-    request<{ redirect_url: string }>("POST", `/api/v1/client-apps/${id}/approve`, {
-      body: virtualServerId ? { virtual_server_id: virtualServerId } : undefined,
-    }),
+  approveConnectedApp: (id: string) =>
+    request<{ redirect_url: string }>("POST", `/api/v1/client-apps/${id}/approve`),
 
   /* --- connected apps (SSO OAuth grants) --- */
   listConnectedApps: () =>
@@ -208,101 +192,6 @@ export const api = {
   listTools: () =>
     request<{ items: NamespacedTool[] }>("GET", "/api/v1/tools").then(
       (r) => r.items,
-    ),
-
-  /* --- virtual servers --- */
-  listVirtualServers: () =>
-    request<{ items: VirtualServer[] }>("GET", "/api/v1/virtual-servers").then(
-      (r) => r.items,
-    ),
-  createVirtualServer: (input: VirtualServerInput) =>
-    request<VirtualServer>("POST", "/api/v1/virtual-servers", { body: input }),
-  getVirtualServer: (id: string) =>
-    request<VirtualServer>(
-      "GET",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}`,
-    ),
-  updateVirtualServer: (id: string, version: number, input: VirtualServerUpdate) =>
-    request<VirtualServer>(
-      "PATCH",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}`,
-      { body: input, headers: { "If-Match": String(version) } },
-    ),
-  deleteVirtualServer: (id: string) =>
-    request<void>(
-      "DELETE",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}`,
-    ),
-  activateVirtualServer: (id: string) =>
-    request<VirtualServer>(
-      "POST",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/activate`,
-    ),
-  disableVirtualServer: (id: string) =>
-    request<VirtualServer>(
-      "POST",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/disable`,
-    ),
-  validateVirtualServer: (id: string) =>
-    request<VirtualServerValidation>(
-      "POST",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/validate`,
-    ),
-  getVirtualServerHealth: (id: string) =>
-    request<VirtualServerHealth>(
-      "GET",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/health`,
-    ),
-  listEligibleCapabilities: (
-    id: string,
-    query: { connection_id?: string; search?: string } = {},
-  ) =>
-    request<{ items: EligibleCapability[] }>(
-      "GET",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/eligible-capabilities`,
-      { query },
-    ).then((r) => r.items),
-  listVirtualMappings: (id: string) =>
-    request<{ items: VirtualServerMapping[] }>(
-      "GET",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/mappings`,
-    ).then((r) => r.items),
-  addVirtualMapping: (id: string, input: VirtualMappingInput) =>
-    request<VirtualServerMapping>(
-      "POST",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/mappings`,
-      { body: input },
-    ),
-  updateVirtualMapping: (
-    id: string,
-    mappingId: string,
-    input: VirtualMappingUpdate,
-  ) =>
-    request<VirtualServerMapping>(
-      "PATCH",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/mappings/${assertId(mappingId, "mapping id")}`,
-      { body: input },
-    ),
-  removeVirtualMapping: (id: string, mappingId: string) =>
-    request<void>(
-      "DELETE",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/mappings/${assertId(mappingId, "mapping id")}`,
-    ),
-  listVirtualCredentials: (id: string) =>
-    request<{ items: GatewayCredential[] }>(
-      "GET",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/credentials`,
-    ).then((r) => r.items),
-  createVirtualCredential: (id: string, input: { name: string }) =>
-    request<VirtualCredentialCreated>(
-      "POST",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/credentials`,
-      { body: input },
-    ),
-  revokeVirtualCredential: (id: string, credentialId: string) =>
-    request<void>(
-      "DELETE",
-      `/api/v1/virtual-servers/${assertId(id, "virtual server id")}/credentials/${assertId(credentialId, "credential id")}`,
     ),
 
   /* --- activity --- */

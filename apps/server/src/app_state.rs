@@ -18,8 +18,6 @@ pub struct AppState {
     pub gateway_credentials: Arc<crate::modules::credentials::GatewayCredentialService>,
     /// MCP connections domain service.
     pub connections: Arc<crate::modules::connections::application::ConnectionsService>,
-    /// Virtual MCP servers domain service (ADR-0007).
-    pub servers: Arc<crate::modules::servers::application::VirtualServersService>,
     /// Gateway runtime (sessions, rate limiting) for /mcp.
     pub core: Arc<crate::modules::gateway::GatewayCore>,
     /// Per-IP limiter guarding the auth/registration endpoints.

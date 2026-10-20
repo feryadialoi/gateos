@@ -1,11 +1,11 @@
-# GateOS — Task Backlog
+# Stein-Gate — Task Backlog
 
 Format: each task has status/owner/description/deps/acceptance/validation/evidence. Evidence is only added when commands actually ran (PLAN §16).
 
 ## BE-001: Backend foundation
 - Status: IN_PROGRESS — Owner: Backend
 - Description: Cargo project in apps/server; config loading; Axum router; /healthz /readyz /metrics; tracing; error model; graceful shutdown.
-- Acceptance: cargo build ok; health endpoints respond; metrics expose gateos_http_requests_total.
+- Acceptance: cargo build ok; health endpoints respond; metrics expose stein_gate_http_requests_total.
 - Validation: cargo fmt --check; cargo clippy --all-targets --all-features -- -D warnings; cargo test.
 - Evidence: see PROGRESS.md verification log (fmt/clippy/test gates + live curl runs)
 

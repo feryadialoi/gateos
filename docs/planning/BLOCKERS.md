@@ -1,4 +1,4 @@
-# GateOS — Blockers
+# Stein-Gate — Blockers
 
 None blocking.
 

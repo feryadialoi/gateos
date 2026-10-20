@@ -9,7 +9,7 @@ use common::{app_state, connection_input, provision_user, test_database_url, uni
 #[tokio::test]
 async fn live_notion_discovery_and_dcr() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;

@@ -1,8 +1,8 @@
 [package]
-name = "gateos-server"
+name = "stein-gate-server"
 version = "0.1.0"
 edition = "2024"
-description = "GateOS: multi-user MCP gateway and management platform (backend)"
+description = "Stein-Gate: multi-user MCP gateway and management platform (backend)"
 license = "UNLICENSED"
 publish = false
 
@@ -36,7 +36,6 @@ hex = "0.4"
 base64 = "0.22"
 dotenvy = "0.15"
 dashmap = "6"
-tokio-stream = "0.1"
 openidconnect = "4.0.1"
 axum-extra = { version = "0.10", features = ["cookie"] }
 # Official MCP SDK (Tier 1): used for upstream client connectivity (ADR-0005).

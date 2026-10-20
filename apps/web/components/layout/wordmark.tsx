@@ -16,7 +16,7 @@ export function Wordmark({
       )}
     >
       <GateMark className={size === "sm" ? "size-4" : "size-5"} />
-      GateOS
+      Stein-Gate
     </span>
   );
 }

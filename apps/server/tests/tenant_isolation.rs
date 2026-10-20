@@ -7,12 +7,12 @@
 mod common;
 
 use common::{app_state, connection_input, provision_user, test_database_url, unique};
-use gateos_server::modules::connections::domain::ConnectionError;
+use stein_gate_server::modules::connections::domain::ConnectionError;
 
 #[tokio::test]
 async fn alice_is_isolated_from_bobs_connections() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;
@@ -96,7 +96,7 @@ async fn alice_is_isolated_from_bobs_connections() {
 #[tokio::test]
 async fn alice_cannot_access_bobs_gateway_credentials() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;
@@ -111,7 +111,7 @@ async fn alice_cannot_access_bobs_gateway_credentials() {
         .create(bob, "bob key", None)
         .await
         .expect("bob credential creation");
-    assert!(bob_token.starts_with("go_"));
+    assert!(bob_token.starts_with("sg_"));
 
     // Alice's listing excludes Bob's credential.
     let alice_credentials = state
@@ -145,7 +145,7 @@ async fn alice_cannot_access_bobs_gateway_credentials() {
 #[tokio::test]
 async fn gateway_credentials_verify_and_revoke() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;
@@ -183,7 +183,7 @@ async fn gateway_credentials_verify_and_revoke() {
     // Garbage tokens never verify.
     let garbage = state
         .gateway_credentials
-        .verify("go_totally-fictional-token")
+        .verify("sg_totally-fictional-token")
         .await
         .expect("verify");
     assert!(garbage.is_none());
@@ -192,7 +192,7 @@ async fn gateway_credentials_verify_and_revoke() {
 #[tokio::test]
 async fn provider_credentials_are_encrypted_at_rest() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;
@@ -233,7 +233,7 @@ async fn provider_credentials_are_encrypted_at_rest() {
     assert!(ciphertext.starts_with("v1:test-key:"));
 
     // The service decrypts the stored envelope for upstream use (owner-scoped).
-    let entity = gateos_server::modules::connections::infrastructure::entity_for_owner(
+    let entity = stein_gate_server::modules::connections::infrastructure::entity_for_owner(
         &state.pool,
         owner,
         id,

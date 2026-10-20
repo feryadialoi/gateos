@@ -35,7 +35,7 @@ async fn spawn_oauth_stub() -> bool {
 
 /// Runs an in-process request with optional headers (cookies, bearer).
 async fn run(
-    state: &gateos_server::app_state::AppState,
+    state: &stein_gate_server::app_state::AppState,
     method: &str,
     uri: &str,
     headers: &[(&str, &str)],
@@ -45,7 +45,7 @@ async fn run(
     serde_json::Value,
     (Option<String>, Option<String>),
 ) {
-    let app = gateos_server::bootstrap::build_router(state.clone());
+    let app = stein_gate_server::bootstrap::build_router(state.clone());
     let mut builder = Request::builder().method(method).uri(uri);
     for (name, value) in headers {
         builder = builder.header(*name, *value);
@@ -95,7 +95,7 @@ fn pkce_pair() -> (String, String) {
 #[tokio::test]
 async fn coding_agent_oauth_sso_flow() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let _stub = spawn_oauth_stub().await;
@@ -198,13 +198,13 @@ async fn coding_agent_oauth_sso_flow() {
     assert!(consent_url.contains("/consent?authz_id="), "{consent_url}");
 
     // 3. The user (already SSO-signed-in) views + approves the consent page.
-    let session = gateos_server::platform::crypto::generate_token("");
+    let session = stein_gate_server::platform::crypto::generate_token("");
     sqlx::query(
         "INSERT INTO browser_sessions (user_id, token_hash, expires_at) \
          VALUES ($1, $2, now() + interval '1 hour')",
     )
     .bind(user)
-    .bind(gateos_server::platform::crypto::hash_token(&session))
+    .bind(stein_gate_server::platform::crypto::hash_token(&session))
     .execute(&state.pool)
     .await
     .expect("mint session");
@@ -219,7 +219,7 @@ async fn coding_agent_oauth_sso_flow() {
         &state,
         "GET",
         &format!("/api/v1/client-apps/{authz_id}"),
-        &[("Cookie", &format!("go_session={session}"))],
+        &[("Cookie", &format!("sg_session={session}"))],
         None,
     )
     .await;
@@ -237,7 +237,7 @@ async fn coding_agent_oauth_sso_flow() {
         &state,
         "POST",
         &format!("/api/v1/client-apps/{authz_id}/approve"),
-        &[("Cookie", &format!("go_session={session}"))],
+        &[("Cookie", &format!("sg_session={session}"))],
         None,
     )
     .await;
@@ -277,7 +277,7 @@ async fn coding_agent_oauth_sso_flow() {
         .as_str()
         .expect("refresh token")
         .to_string();
-    assert!(access_token.starts_with("gom_"));
+    assert!(access_token.starts_with("sgm_"));
 
     // 5. The agent calls /mcp with its SSO-consented grant — full protocol flow.
     let (status, init, (_, session_header)) = run(
@@ -372,7 +372,7 @@ async fn coding_agent_oauth_sso_flow() {
         &state,
         "GET",
         "/api/v1/client-apps",
-        &[("Cookie", &format!("go_session={session}"))],
+        &[("Cookie", &format!("sg_session={session}"))],
         None,
     )
     .await;
@@ -393,7 +393,7 @@ async fn coding_agent_oauth_sso_flow() {
         &state,
         "DELETE",
         &format!("/api/v1/client-apps/{grant_id}"),
-        &[("Cookie", &format!("go_session={session}"))],
+        &[("Cookie", &format!("sg_session={session}"))],
         None,
     )
     .await;
@@ -428,7 +428,7 @@ async fn coding_agent_oauth_sso_flow() {
 #[tokio::test]
 async fn agent_registration_variants_accepted() {
     let Some(db_url) = test_database_url() else {
-        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        eprintln!("skipping: STEIN_GATE_TEST_DATABASE_URL not set");
         return;
     };
     let state = app_state(&db_url).await;

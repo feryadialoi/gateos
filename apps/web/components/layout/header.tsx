@@ -13,8 +13,6 @@ const titles: [string, string][] = [
   ["/connections/new", "Add connection"],
   ["/connections", "Connections"],
   ["/gateway", "Gateway"],
-  ["/virtual-servers/new", "New virtual server"],
-  ["/virtual-servers", "Virtual servers"],
   ["/explorer", "Explorer"],
   ["/activity", "Activity"],
   ["/settings", "Settings"],
@@ -24,8 +22,7 @@ function titleFor(pathname: string) {
   const match = titles.find(([prefix]) => pathname === prefix);
   if (match) return match[1];
   if (pathname.startsWith("/connections/")) return "Connection";
-  if (pathname.startsWith("/virtual-servers/")) return "Virtual server";
-  return "GateOS";
+  return "Stein-Gate";
 }
 
 export function Header() {

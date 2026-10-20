@@ -25,7 +25,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input, Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Stepper } from "@/components/ui/stepper";
 import { cn } from "@/lib/utils";
 
 const templates = [
@@ -266,7 +265,43 @@ export function NewConnectionWizard() {
   return (
     <Card className="overflow-hidden">
       {/* progress */}
-      <Stepper label="Connection steps" steps={railSteps} current={step} onSelect={setStep} />
+      <div className="flex items-center gap-1 border-b border-line px-6 py-4">
+        {railSteps.map((label, i) => (
+          <div key={label} className="flex min-w-0 flex-1 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => i < step && setStep(i)}
+              disabled={i > step}
+              className={cn(
+                "tnum flex items-center gap-2 rounded-md px-1.5 py-1 text-xs font-medium transition",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                i < step && "cursor-pointer text-muted hover:text-fg",
+                i === step && "text-fg",
+                i > step && "text-subtle",
+              )}
+              aria-current={i === step ? "step" : undefined}
+            >
+              <span
+                className={cn(
+                  "flex size-5 shrink-0 items-center justify-center rounded-full border text-[10px]",
+                  i < step && "border-accent/40 bg-accent-soft text-accent",
+                  i === step && "border-accent bg-accent-soft text-accent",
+                  i > step && "border-line text-subtle",
+                )}
+              >
+                {i < step ? <Check className="size-3" /> : i + 1}
+              </span>
+              <span className="hidden truncate sm:inline">{label}</span>
+            </button>
+            {i < railSteps.length - 1 ? (
+              <span
+                aria-hidden
+                className={cn("h-px flex-1", i < step ? "bg-accent/40" : "bg-line")}
+              />
+            ) : null}
+          </div>
+        ))}
+      </div>
 
       <CardContent className="pb-6 pt-5">
         {step === 0 ? (

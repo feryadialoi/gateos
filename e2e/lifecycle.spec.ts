@@ -86,7 +86,7 @@ test.describe.serial("scenarios 2-9: connection → credential → MCP client �
     credentialId = credential.id;
     rawToken = token;
     expect(credentialId).toBeTruthy();
-    expect(token).toMatch(/^go_/);
+    expect(token).toMatch(/^sg_/);
   });
 
   // Scenario 6: MCP client connects (initialize handshake)

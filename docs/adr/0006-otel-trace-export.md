@@ -8,7 +8,7 @@ Phase 7 (PLAN §Approx lines 1545–1583) requires OpenTelemetry traces that can
 
 ## Requirements
 - Zero runtime overhead (no exporter, no background export task) when tracing is not configured.
-- One environment variable turns export on (`GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT`, e.g. `http://localhost:4317`).
+- One environment variable turns export on (`STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT`, e.g. `http://localhost:4317`).
 - Exporter protocol must be stable and current with the existing stack (tokio 1.x, tracing 0.1, tracing-subscriber 0.3).
 - Spans must nest so one trace covers `http.request` → `mcp.dispatch` → `mcp.tool_execution` → `mcp.upstream_call`.
 
@@ -19,7 +19,7 @@ Phase 7 (PLAN §Approx lines 1545–1583) requires OpenTelemetry traces that can
 
 ## Decision
 - Add `opentelemetry 0.33.1`, `opentelemetry_sdk 0.33.1` (trace only), `opentelemetry-otlp 0.33.1` (gRPC via tonic, feature `grpc-tonic`), `tracing-opentelemetry 0.34.0` (trace only) — the current stable pairings as of the upgrade snapshot.
-- Export enabled solely by `GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT`; unset ⇒ no exporter is built, no provider registered, no background thread spawned. A bad endpoint URL logs a startup error and continues without traces (telemetry never breaks the service).
+- Export enabled solely by `STEIN_GATE_OTEL_EXPORTER_OTLP_ENDPOINT`; unset ⇒ no exporter is built, no provider registered, no background thread spawned. A bad endpoint URL logs a startup error and continues without traces (telemetry never breaks the service).
 - A `TelemetryGuard` held for the process lifetime flushes buffered spans (batch processor) on shutdown.
 - Span inventory: `http.request` (route template, method, status class), `mcp.dispatch` (JSON-RPC method), `mcp.tool_execution` (tool namespace, tool name, outcome, error kind), `mcp.upstream_call` (tool name, outcome) in the upstream client.
 - Sensitive-data rule (enforced by unit tests on the span-attribute surface): only bounded attributes above; never bearer tokens, session ids, connection ids as raw values, or tool arguments.

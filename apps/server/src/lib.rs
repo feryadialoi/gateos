@@ -1,4 +1,4 @@
-//! GateOS server library: modules and platform wiring exposed for
+//! Stein-Gate server library: modules and platform wiring exposed for
 //! integration tests and the binary.
 
 pub mod app_state;

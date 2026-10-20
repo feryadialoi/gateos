@@ -1,4 +1,4 @@
-# GateOS web — Next.js production image.
+# Stein-Gate web — Next.js production image.
 FROM node:26-alpine AS builder
 WORKDIR /app
 
@@ -14,8 +14,8 @@ RUN npm run build
 
 FROM node:26-alpine AS runtime
 WORKDIR /app
-RUN addgroup -S gateos && adduser -S gateos -G gateos
-COPY --from=builder --chown=gateos:gateos /app /app
-USER gateos
+RUN addgroup -S stein && adduser -S stein -G stein
+COPY --from=builder --chown=stein:stein /app /app
+USER stein
 EXPOSE 3000
 ENTRYPOINT ["npm", "run", "start"]

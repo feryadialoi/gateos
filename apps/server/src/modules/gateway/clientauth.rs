@@ -1,5 +1,5 @@
 //! Client-app authorization grants: the downstream OAuth 2.1 layer that lets
-//! MCP clients (coding agents) sign in via the user's GateOS SSO session
+//! MCP clients (coding agents) sign in via the user's Stein-Gate SSO session
 //! — browser consent, dynamic registration, code exchange, refresh rotation,
 //! revocation. Security-sensitive: hashes at rest throughout, no raw tokens.
 
@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 /// Prefix distinguishing client-app OAuth tokens from static gateway
 /// credentials (both resolve through /mcp).
-pub const CLIENT_TOKEN_PREFIX: &str = "gom_";
+pub const CLIENT_TOKEN_PREFIX: &str = "sgm_";
 pub const REFRESH_PREFIX: &str = "sgmr_";
 /// Access token lifetime for client-app grants.
 const ACCESS_TTL_SECS: i64 = 30 * 24 * 3600; // 30 days
@@ -32,8 +32,6 @@ pub struct GrantView {
     pub id: Uuid,
     pub client_name: String,
     pub scopes: String,
-    /// Optional virtual-server scope (ADR-0007): None = all owned connections.
-    pub virtual_server_id: Option<Uuid>,
     #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
     pub created_at: OffsetDateTime,
     #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
@@ -52,8 +50,6 @@ pub struct GrantVerifier {
     pub client_name: String,
     pub scopes: String,
     pub access_token_hash: String,
-    /// Optional virtual-server scope (ADR-0007): None = all owned connections.
-    pub virtual_server_id: Option<Uuid>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -206,22 +202,17 @@ pub struct FlowRow {
     pub scopes: String,
     pub user_id: Option<Uuid>,
     pub code_hash: Option<String>,
-    pub virtual_server_id: Option<Uuid>,
 }
 
-/// Parameters of a fresh authorization flow (avoids an over-long positional
-/// signature; the virtual-server restriction is chosen at consent time).
-pub struct FlowRequest<'a> {
-    pub client_id: &'a str,
-    pub redirect_uri: &'a str,
-    pub run_state: &'a str,
-    pub code_challenge: &'a str,
-    pub scopes: &'a str,
-    pub virtual_server_id: Option<Uuid>,
-    pub ttl: std::time::Duration,
-}
-
-pub async fn create_flow(pool: &PgPool, request: FlowRequest<'_>) -> Result<Uuid, ClientAuthError> {
+pub async fn create_flow(
+    pool: &PgPool,
+    client_id: &str,
+    redirect_uri: &str,
+    state: &str,
+    code_challenge: &str,
+    scopes: &str,
+    ttl: std::time::Duration,
+) -> Result<Uuid, ClientAuthError> {
     // Opportunistic cleanup of expired flows keeps the table tiny.
     let _ = sqlx::query("DELETE FROM mcp_client_auth_flows WHERE expires_at < now()")
         .execute(pool)
@@ -229,42 +220,36 @@ pub async fn create_flow(pool: &PgPool, request: FlowRequest<'_>) -> Result<Uuid
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO mcp_client_auth_flows \
-         (client_id_text, redirect_uri, run_state, code_challenge, scopes, virtual_server_id, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7)) RETURNING id",
+         (client_id_text, redirect_uri, run_state, code_challenge, scopes, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING id",
     )
-    .bind(request.client_id)
-    .bind(request.redirect_uri)
-    .bind(request.run_state)
-    .bind(request.code_challenge)
-    .bind(request.scopes)
-    .bind(request.virtual_server_id)
-    .bind(request.ttl.as_secs() as f64)
+    .bind(client_id)
+    .bind(redirect_uri)
+    .bind(state)
+    .bind(code_challenge)
+    .bind(scopes)
+    .bind(ttl.as_secs() as f64)
     .fetch_one(pool)
     .await?;
     Ok(id)
 }
 
-/// Associates a flow with the consenting user and issues the authorization
-/// code. `virtual_server_choice` stores the consent-time restriction (owned +
-/// active validated by the caller); it can never widen an existing choice.
+/// Associates a flow with the consenting user and issues the authorization code.
 pub async fn issue_code(
     pool: &PgPool,
     flow_id: Uuid,
     user_id: Uuid,
-    virtual_server_choice: Option<Uuid>,
 ) -> Result<String, ClientAuthError> {
     let code = crate::platform::crypto::generate_token("");
     let result = sqlx::query(
         "UPDATE mcp_client_auth_flows SET user_id = $2, \
-         code_hash = $3, code_expires_at = now() + make_interval(secs => $4::int * 60), \
-         virtual_server_id = COALESCE($5, virtual_server_id) \
+         code_hash = $3, code_expires_at = now() + make_interval(secs => $4::int * 60) \
          WHERE id = $1 AND code_hash IS NULL",
     )
     .bind(flow_id)
     .bind(user_id)
     .bind(hash_token(&code))
     .bind(10i32)
-    .bind(virtual_server_choice)
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
@@ -278,7 +263,7 @@ pub async fn issue_code(
 pub async fn flow_by_id(pool: &PgPool, flow_id: Uuid) -> Result<Option<FlowRow>, ClientAuthError> {
     let row = sqlx::query_as::<_, FlowRow>(
         "SELECT id, client_id_text, redirect_uri, run_state, code_challenge, scopes, \
-                user_id, code_hash, virtual_server_id \
+                user_id, code_hash \
          FROM mcp_client_auth_flows WHERE id = $1 AND expires_at > now()",
     )
     .bind(flow_id)
@@ -317,12 +302,12 @@ pub async fn exchange_code(
 
     // Single-use consumption of the flow row: code must be live, unexchanged,
     // bound to the same client + redirect, and PKCE S256 must match.
-    let row: Option<(Uuid, Uuid, String, Option<Uuid>)> = sqlx::query_as(
+    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
         "DELETE FROM mcp_client_auth_flows \
          WHERE code_hash = $1 AND code_expires_at > now() \
            AND client_id_text = $2 AND redirect_uri = $3 \
            AND code_challenge = $4 \
-         RETURNING id, user_id, scopes, virtual_server_id",
+         RETURNING id, user_id, scopes",
     )
     .bind(hash_token(code))
     .bind(client_id)
@@ -331,14 +316,14 @@ pub async fn exchange_code(
     .fetch_optional(pool)
     .await?;
 
-    let Some((_, user_id, scopes, virtual_server_id)) = row else {
+    let Some((_, user_id, scopes)) = row else {
         return Err(ClientAuthError::Validation(
             "invalid authorization code (wrong client, redirect, PKCE, expired, or already used)"
                 .into(),
         ));
     };
 
-    issue_new_tokens(pool, user_id, client_id, scopes, virtual_server_id, None).await
+    issue_new_tokens(pool, user_id, client_id, scopes, None).await
 }
 
 pub async fn issue_new_tokens(
@@ -346,7 +331,6 @@ pub async fn issue_new_tokens(
     user_id: Uuid,
     client_id: &str,
     scopes: String,
-    virtual_server_id: Option<Uuid>,
     client_name_hint: Option<String>,
 ) -> Result<IssuedTokens, ClientAuthError> {
     let client_name = match client_name_hint {
@@ -366,8 +350,8 @@ pub async fn issue_new_tokens(
     sqlx::query(
         "INSERT INTO mcp_client_grants \
          (user_id, client_id_hash, client_name, access_token_hash, refresh_token_hash, \
-          scopes, virtual_server_id, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))",
+          scopes, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))",
     )
     .bind(user_id)
     .bind(hash_token(client_id))
@@ -375,7 +359,6 @@ pub async fn issue_new_tokens(
     .bind(hash_token(&access_token))
     .bind(hash_token(&refresh_token))
     .bind(&scopes)
-    .bind(virtual_server_id)
     .bind(ACCESS_TTL_SECS as f64)
     .execute(pool)
     .await?;
@@ -397,7 +380,7 @@ pub async fn verify_grant(
         return Ok(None);
     }
     let row = sqlx::query_as::<_, GrantVerifier>(
-        "SELECT id, user_id, client_name, scopes, access_token_hash, virtual_server_id \
+        "SELECT id, user_id, client_name, scopes, access_token_hash \
          FROM mcp_client_grants \
          WHERE access_token_hash = $1 AND revoked_at IS NULL AND expires_at > now()",
     )
@@ -421,26 +404,25 @@ pub async fn refresh_grant(
 ) -> Result<IssuedTokens, ClientAuthError> {
     let refresh_hash = hash_token(refresh_token);
     // Rotation: the presented refresh token must be live; it is then revoked
-    // and replaced atomically with the new pair. The virtual-server scope is
-    // carried across rotations, so it cannot be widened by refreshing.
-    let row: Option<(Uuid, Uuid, String, Option<Uuid>)> = sqlx::query_as(
+    // and replaced atomically with the new pair.
+    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
         "DELETE FROM mcp_client_grants \
          WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND expires_at > now() \
            AND client_id_hash = $2 \
-         RETURNING id, user_id, scopes, virtual_server_id",
+         RETURNING id, user_id, scopes",
     )
     .bind(&refresh_hash)
     .bind(hash_token(client_id))
     .fetch_optional(pool)
     .await?;
 
-    let Some((_, user_id, scopes, virtual_server_id)) = row else {
+    let Some((_, user_id, scopes)) = row else {
         return Err(ClientAuthError::Validation(
             "invalid refresh token (unknown, expired, revoked, or client mismatch)".into(),
         ));
     };
 
-    issue_new_tokens(pool, user_id, client_id, scopes, virtual_server_id, None).await
+    issue_new_tokens(pool, user_id, client_id, scopes, None).await
 }
 
 pub async fn revoke_grant(
@@ -464,8 +446,7 @@ pub async fn list_grants_for_owner(
     user_id: Uuid,
 ) -> Result<Vec<GrantView>, ClientAuthError> {
     let rows = sqlx::query_as::<_, GrantView>(
-        "SELECT id, client_name, scopes, virtual_server_id, created_at, expires_at, \
-                last_used_at, revoked_at \
+        "SELECT id, client_name, scopes, created_at, expires_at, last_used_at, revoked_at \
          FROM mcp_client_grants WHERE user_id = $1 ORDER BY created_at DESC",
     )
     .bind(user_id)

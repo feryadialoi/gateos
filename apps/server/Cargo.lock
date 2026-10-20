@@ -901,41 +901,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gateos-server"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "axum",
- "axum-extra",
- "base64 0.22.1",
- "dashmap",
- "dotenvy",
- "hex",
- "openidconnect",
- "opentelemetry",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "rand 0.9.5",
- "reqwest 0.12.28",
- "rmcp",
- "serde",
- "serde_json",
- "sha2",
- "sqlx",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tokio-stream",
- "tower",
- "tower-http",
- "tracing",
- "tracing-opentelemetry",
- "tracing-subscriber",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3087,6 +3052,40 @@ name = "stable_deref_trait"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
+
+[[package]]
+name = "stein-gate-server"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "axum",
+ "axum-extra",
+ "base64 0.22.1",
+ "dashmap",
+ "dotenvy",
+ "hex",
+ "openidconnect",
+ "opentelemetry",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "rand 0.9.5",
+ "reqwest 0.12.28",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sqlx",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tower",
+ "tower-http",
+ "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+]
 
 [[package]]
 name = "stringprep"

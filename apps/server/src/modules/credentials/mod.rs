@@ -27,7 +27,7 @@ impl CredentialEncryption {
             .map(|raw| crate::platform::crypto::CryptoKeys::parse(raw, &cfg.key_id))
             .transpose()
             .map_err(|e| e.to_string())?
-            .ok_or_else(|| "GATEOS_ENCRYPTION_KEY is not configured".to_string())?;
+            .ok_or_else(|| "STEIN_GATE_ENCRYPTION_KEY is not configured".to_string())?;
         Ok(Self { keys })
     }
 
@@ -93,10 +93,6 @@ pub struct GatewayCredentialVerifier {
     pub token_hash: String,
     pub expires_at: Option<time::OffsetDateTime>,
     pub revoked_at: Option<time::OffsetDateTime>,
-    /// Optional virtual-server scope (ADR-0007). `None` = legacy global
-    /// access to every enabled owned connection; `Some` pins the grant to
-    /// that single virtual server.
-    pub virtual_server_id: Option<Uuid>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -134,14 +130,11 @@ impl GatewayCredentialService {
     }
 
     /// Creates a new credential; the raw token is returned exactly once.
-    /// `virtual_server_id` scopes the credential to a single virtual server;
-    /// its ownership must already have been validated by the caller.
-    pub async fn create_credential(
+    pub async fn create(
         &self,
         owner_user_id: Uuid,
         name: &str,
         expires_at: Option<time::OffsetDateTime>,
-        virtual_server_id: Option<Uuid>,
     ) -> Result<(GatewayCredential, String), GatewayCredentialsError> {
         let name = name.trim();
         if name.is_empty() || name.len() > 100 {
@@ -151,13 +144,13 @@ impl GatewayCredentialService {
         }
 
         // 256-bit CSPRNG token; stored only as SHA-256 (ADR-0002).
-        let token = crate::platform::crypto::generate_token("go_");
+        let token = crate::platform::crypto::generate_token("sg_");
         let token_hash = crate::platform::crypto::hash_token(&token);
         let token_prefix = crate::platform::crypto::token_prefix(&token);
 
         let credential = sqlx::query_as::<_, GatewayCredential>(
-            "INSERT INTO gateway_credentials (owner_user_id, name, token_prefix, token_hash, expires_at, virtual_server_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) \
+            "INSERT INTO gateway_credentials (owner_user_id, name, token_prefix, token_hash, expires_at) \
+             VALUES ($1, $2, $3, $4, $5) \
              RETURNING id, name, token_prefix, revoked_at IS NOT NULL AS revoked, expires_at, last_used_at, revoked_at, created_at",
         )
         .bind(owner_user_id)
@@ -165,22 +158,10 @@ impl GatewayCredentialService {
         .bind(token_prefix)
         .bind(token_hash)
         .bind(expires_at)
-        .bind(virtual_server_id)
         .fetch_one(&self.pool)
         .await?;
 
         Ok((credential, token))
-    }
-
-    /// Back-compat alias for the global (unscoped) creation path.
-    pub async fn create(
-        &self,
-        owner_user_id: Uuid,
-        name: &str,
-        expires_at: Option<time::OffsetDateTime>,
-    ) -> Result<(GatewayCredential, String), GatewayCredentialsError> {
-        self.create_credential(owner_user_id, name, expires_at, None)
-            .await
     }
 
     pub async fn list_for_owner(
@@ -221,7 +202,7 @@ impl GatewayCredentialService {
     ) -> Result<Option<GatewayCredentialVerifier>, GatewayCredentialsError> {
         let token_hash = crate::platform::crypto::hash_token(token);
         let verifier = sqlx::query_as::<_, GatewayCredentialVerifier>(
-            "SELECT id, owner_user_id, token_hash, expires_at, revoked_at, virtual_server_id \
+            "SELECT id, owner_user_id, token_hash, expires_at, revoked_at \
              FROM gateway_credentials \
              WHERE token_hash = $1 AND revoked_at IS NULL \
                AND (expires_at IS NULL OR expires_at > now())",
@@ -230,48 +211,6 @@ impl GatewayCredentialService {
         .fetch_optional(&self.pool)
         .await?;
         Ok(verifier)
-    }
-
-    /// Credentials scoped to a specific owned virtual server.
-    pub async fn list_for_virtual_server(
-        &self,
-        owner_user_id: Uuid,
-        virtual_server_id: Uuid,
-    ) -> Result<Vec<GatewayCredential>, GatewayCredentialsError> {
-        let rows = sqlx::query_as::<_, GatewayCredential>(
-            "SELECT g.id, g.name, g.token_prefix, g.revoked_at IS NOT NULL AS revoked, \
-                    g.expires_at, g.last_used_at, g.revoked_at, g.created_at \
-             FROM gateway_credentials g \
-             JOIN virtual_servers v ON v.id = g.virtual_server_id \
-             WHERE g.owner_user_id = $1 AND g.virtual_server_id = $2 AND v.owner_user_id = $1 \
-             ORDER BY g.created_at DESC",
-        )
-        .bind(owner_user_id)
-        .bind(virtual_server_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
-    }
-
-    /// Revokes a credential scoped to the given owned virtual server.
-    pub async fn revoke_for_virtual_server(
-        &self,
-        owner_user_id: Uuid,
-        virtual_server_id: Uuid,
-        id: Uuid,
-    ) -> Result<bool, GatewayCredentialsError> {
-        let result = sqlx::query(
-            "UPDATE gateway_credentials g SET revoked_at = now() \
-             FROM virtual_servers v \
-             WHERE g.id = $1 AND g.virtual_server_id = $2 AND v.id = g.virtual_server_id \
-               AND g.owner_user_id = $3 AND g.revoked_at IS NULL",
-        )
-        .bind(id)
-        .bind(virtual_server_id)
-        .bind(owner_user_id)
-        .execute(&self.pool)
-        .await?;
-        Ok(result.rows_affected() == 1)
     }
 
     pub async fn record_use(&self, id: Uuid) {

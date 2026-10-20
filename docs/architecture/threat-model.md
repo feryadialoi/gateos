@@ -1,4 +1,4 @@
-# GateOS — Threat Model
+# Stein-Gate — Threat Model
 
 Scope: MVP architecture (single-node modular monolith + PostgreSQL + Next.js frontend).
 Method: STRIDE-lite per trust boundary. Upstream MCP content is **untrusted data** throughout.
@@ -15,7 +15,7 @@ Method: STRIDE-lite per trust boundary. Upstream MCP content is **untrusted data
 
 | Threat | Scenario | Mitigation | Residual risk | State |
 |---|---|---|---|---|
-| Credential theft (S) | brute-force / enumeration of `go_`/`gom_` tokens | 256-bit CSPRNG; SHA-256 verifier lookup; rate limit 60/min per credential; generic 401 + RFC 6750 challenge | negligible | implemented |
+| Credential theft (S) | brute-force / enumeration of `sg_`/`sgm_` tokens | 256-bit CSPRNG; SHA-256 verifier lookup; rate limit 60/min per credential; generic 401 + RFC 6750 challenge | negligible | implemented |
 | Spoofed session (S) | replaying `Mcp-Session-Id` without token | session registry binds sid→user; **every** POST requires credential; sid is 128-bit random | none | implemented + tests |
 | Tampering (T) | altered JSON-RPC bodies | TLS external; body cap 1 MiB; strict parsing | standard | implemented |
 | Resource exhaustion (R) | unbounded sessions/streams | caps: 1024 sessions (24h TTL), no GET/SSE stream (405), per-token rate limit, upstream semaphore | traffic-volume DoS (edge scope) | implemented |
@@ -23,10 +23,6 @@ Method: STRIDE-lite per trust boundary. Upstream MCP content is **untrusted data
 | Repudiation (R) | denied tool executions | `gateway.tool_executed{tool, via}` audit with caller attribution | — | implemented |
 | Elevation (E) | one user executing another's tools | namespace → connection → owner check before every call; cross-tenant tests | none | implemented + tests |
 | Agent grant abuse (S) | stolen/leaked agent token | rotating refresh (old dies), instant revocation via Connected apps, last_used tracking | window until rotation | implemented + tests |
-| Cross-server hopping (E) | scoped credential calls `/mcp/v/{other}` or sends another server's public name | credential scope read from DB per request; path must match scope; session binds `(user, scope)`; non-enumerating 401 | none | implemented + tests |
-| Scope widening via request (E) | body/header/path asks for more than the credential's stored scope | authorization inputs are server-side only; path/body can never widen; refresh rotations preserve scope | none | implemented + tests |
-| Stale mapping rebound (T) | upstream renames tool A to B; client keeps calling A | stored `(connection_id, upstream_name)` route + fingerprint; stale mappings leave discovery and are rejected; no name-based fallback | upstream reusing a name with an identical schema is indistinguishable | implemented + tests |
-| Virtual-server enumeration (I) | guessed ids or endpoint identifiers | foreign server ids → 404; endpoint id alone is never an authority; 401 on mismatch | none | implemented + tests |
 
 ## Boundary 2: Browser ↔ management API
 
@@ -64,21 +60,6 @@ Method: STRIDE-lite per trust boundary. Upstream MCP content is **untrusted data
 
 - Minimal dependency tree; lockfile-pinned versions; dependency updates reviewed.
 - Frontend: no runtime HTML injection (React escaping; tool descriptions rendered as text).
-
-## Virtual-server invariants (ADR-0007)
-
-| Invariant | Enforcement |
-|---|---|
-| A virtual server references only same-owner connections | repository joins + `get_domain(owner, …)` + DB FKs; integration tests |
-| A mapping's upstream capability belongs to its connection | mapping add reads that connection's live-first snapshot; invocation routes the stored pair |
-| Public names unique per server | domain collision check + `UNIQUE (virtual_server_id, public_name)` |
-| Reserved protocol names rejected | alias validation (`initialize`, `tools`, …) |
-| Active servers have valid configuration | activation re-validates mappings, connections, and staleness |
-| Credential scope cannot be widened | `virtual_server_id` is written at creation and copied verbatim on refresh; every request re-reads it |
-| Revocation is immediate | credential/grant lookups are per request; no auth cache exists |
-| Removing a capability stops new invocations | authoritative DB read per request (documented consistency window: 0) |
-| Disabled/stale mappings never invoke | resolution rejects; stale also leaves discovery |
-| Secrets never enter downstream responses | mapping DTOs expose names/fingerprints only; errors are bounded and sanitized |
 
 ## Explicit non-goals (accepted)
 

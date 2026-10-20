@@ -49,8 +49,6 @@ Create a credential in the web UI (`/gateway`), then point your MCP client at it
 ```
 
 Tools are namespaced per connection (`{connection-slug}__{tool}`).
-Virtual MCP servers expose a curated tool subset per client
-(`/virtual-servers`, ADR-0007).
 
 ## Quality gates
 

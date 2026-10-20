@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const proxyHost = process.env.NEXT_PUBLIC_API_PROXY_HOST ?? "http://localhost:8180";
+const proxyHost = process.env.NEXT_PUBLIC_API_PROXY_HOST ?? "http://localhost:8080";
 
 const proxyRoutes = () => {
   // Always on: the browser-session cookie and the OAuth callbacks are

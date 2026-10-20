@@ -3,7 +3,6 @@
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
 import { LogOut, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api/client";
@@ -18,14 +17,10 @@ import {
 export function UserMenu() {
   const { data: me } = useMe();
   const router = useRouter();
-  const queryClient = useQueryClient();
 
   async function signOut() {
     try {
       await api.logout();
-      // Drop every cached query from the dead session; otherwise the still-
-      // cached `me` on /login bounces the user straight back into the app.
-      queryClient.clear();
       router.push("/login");
       router.refresh();
     } catch (error) {

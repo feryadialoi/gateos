@@ -1,4 +1,4 @@
-# GateOS — Security Model
+# Stein-Gate — Security Model
 
 ## Principles
 
@@ -12,9 +12,9 @@
 | Concern | Choice |
 |---|---|
 | Provider credential encryption | AES-256-GCM, 96-bit random nonce per encryption, envelope `v1:{key_id}:{base64(nonce‖ct‖tag)}` |
-| Master key | 32 bytes from CSPRNG, base64 in env `GATEOS_ENCRYPTION_KEY`; `key_id` for rotation; never in DB. (Roadmap: KMS envelope.) |
-| Session tokens | 32 CSPRNG bytes; cookie `go_session`; store SHA-256 hex |
-| Gateway tokens | `go_` + 32 CSPRNG bytes base64url; store SHA-256 hex + 8-char prefix |
+| Master key | 32 bytes from CSPRNG, base64 in env `STEIN_GATE_ENCRYPTION_KEY`; `key_id` for rotation; never in DB. (Roadmap: KMS envelope.) |
+| Session tokens | 32 CSPRNG bytes; cookie `sg_session`; store SHA-256 hex |
+| Gateway tokens | `sg_` + 32 CSPRNG bytes base64url; store SHA-256 hex + 8-char prefix |
 | OAuth flow | state + nonce stored server-side (hashed at rest? — state is single-use, short-TTL, random; stored raw is acceptable; cookie carries random reference) + PKCE S256 |
 | TLS | HTTP behind reverse proxy/dev only; production terminates TLS externally (compose is local-only for MVP) |
 
@@ -22,18 +22,12 @@
 
 - Browser: Google OIDC code flow; full ID-token validation (issuer, aud, exp, iat, nonce, JWKS);
   user provisioned on external identity (`provider='google'`, `subject`).
-- Every management request resolves the session from `go_session`; `Secure; HttpOnly; SameSite=Lax; Path=/`.
+- Every management request resolves the session from `sg_session`; `Secure; HttpOnly; SameSite=Lax; Path=/`.
 - CSRF: cross-site state-changing requests are mitigated by SameSite=Lax + JSON-only bodies with
   `Content-Type: application/json` requirement (simple `<form>` posts cannot set JSON content-type).
   Documented residual: long-lived Lax cookie top-level navigations; acceptable for MVP API surface (no GET mutations).
-- Gateway: `Authorization: Bearer go_…` → SHA-256 lookup → user + revocation/expiry checks.
-- Gateway credentials and SSO grants carry an optional `virtual_server_id` scope (ADR-0007).
-  `NULL` preserves the legacy all-connections view; `Some` authorizes exactly one active
-  virtual server. Scope is immutable for the credential (refresh rotations copy it) and is
-  re-read from PostgreSQL on every request; no authorization cache exists.
+- Gateway: `Authorization: Bearer sg_…` → SHA-256 lookup → user + revocation/expiry checks.
 - Authorization: owner scoping on every query; writes validate ownership before mutation; audit on success.
-  Virtual-server routing adds: credential scope → active server → enabled non-stale mapping →
-  owned/enabled connection, each step checked server-side.
 
 ## Trust boundaries
 
@@ -55,7 +49,7 @@
 
 ## SSRF policy
 
-Targets must be `https` (http allowed only when `GATEOS_ALLOW_PRIVATE_NETWORKS=true` for dev).
+Targets must be `https` (http allowed only when `STEIN_GATE_ALLOW_PRIVATE_NETWORKS=true` for dev).
 
 Blocked (resolved at connect time via a filtering DNS resolver): loopback (127.0.0.0/8, ::1),
 private (10/8, 172.16/12, 192.168/16), link-local incl. cloud metadata (169.254/16 incl. 169.254.169.254,

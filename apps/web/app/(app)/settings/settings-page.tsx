@@ -154,7 +154,7 @@ function ThemeCard() {
     document.documentElement.classList.toggle("dark", next === "dark");
     localStorage.setItem("theme", next);
     window.dispatchEvent(
-      new CustomEvent("gateos:theme", { detail: next }),
+      new CustomEvent("stein-gate:theme", { detail: next }),
     );
   }
 

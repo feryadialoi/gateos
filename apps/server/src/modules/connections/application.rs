@@ -434,7 +434,7 @@ impl ConnectionsService {
         let registration_endpoint = server.registration_endpoint.as_deref().ok_or_else(|| {
             ConnectionError::Validation(
                 "the provider does not support dynamic client registration; ask an administrator \
-                 to register GateOS manually (not supported in this build)"
+                 to register Stein-Gate manually (not supported in this build)"
                     .into(),
             )
         })?;
@@ -453,7 +453,7 @@ impl ConnectionsService {
             &self.policy,
             registration_endpoint,
             redirect_uri.as_str(),
-            "GateOS",
+            "Stein-Gate",
             Some(&scope),
         )
         .await
@@ -727,35 +727,6 @@ impl ConnectionsService {
     /// Live-first tool aggregation for the gateway's tools/list: per enabled
     /// connection, use the live upstream tool list when reachable; otherwise
     /// fall back to that connection's latest capability snapshot.
-    /// Owned connection domain row (None when foreign id / not found).
-    /// Used by virtual-server resolution; ownership is re-checked here so no
-    /// caller can smuggle a connection id across tenants.
-    pub async fn get_domain(
-        &self,
-        pool: &sqlx::PgPool,
-        owner_user_id: Uuid,
-        id: Uuid,
-    ) -> Result<Option<Connection>, ConnectionError> {
-        repo::find_owned(pool, owner_user_id, id)
-            .await
-            .map_err(ConnectionError::from)
-    }
-
-    /// Live-first bounded tool enumeration for one owned connection with
-    /// snapshot fallback. Single shared implementation for the global gateway
-    /// listing and virtual-server discovery.
-    pub(crate) async fn catalog_entries(
-        &self,
-        owner_user_id: Uuid,
-        connection: &Connection,
-    ) -> Result<Vec<(String, Option<String>, String, Value)>, ConnectionError> {
-        let tools = match self.try_live_tools(connection).await {
-            Ok(tools) => tools,
-            Err(_) => self.snapshot_entries(owner_user_id, connection.id).await?,
-        };
-        Ok(tools)
-    }
-
     pub async fn gateway_visible_tools(
         &self,
         owner_user_id: Uuid,
@@ -765,9 +736,10 @@ impl ConnectionsService {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
 
         for connection in connections.iter().filter(|c| c.enabled) {
-            // Same semantics as before this refactor: live failure falls back
-            // to the snapshot path; a failing snapshot read fails the listing.
-            let tools = self.catalog_entries(owner_user_id, connection).await?;
+            let tools = match self.try_live_tools(connection).await {
+                Ok(tools) => tools,
+                Err(_) => self.snapshot_entries(owner_user_id, connection.id).await?,
+            };
 
             for (tool_name, title, description, input_schema) in tools {
                 let gateway_name = gateway_tool_name(&connection.slug, &tool_name);

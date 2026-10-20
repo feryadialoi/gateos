@@ -4,10 +4,10 @@ import type { APIRequestContext, APIResponse } from "@playwright/test";
 export type { APIRequestContext, APIResponse };
 import { test as base, expect } from "@playwright/test";
 
-export const WEB_BASE = process.env.E2E_WEB_BASE ?? "http://localhost:3000";
-export const SERVER_BASE = process.env.E2E_MCP_BASE ?? "http://localhost:8080";
+export const WEB_BASE = "http://localhost:3000";
+export const SERVER_BASE = "http://localhost:8080";
 
-export const SESSION_COOKIE = "go_session";
+export const SESSION_COOKIE = "sg_session";
 const SMOKE_TOKEN_FILE = "/tmp/smoke_session_token";
 
 /** True when the stack's web app is answering on :3000. */
@@ -23,11 +23,11 @@ export async function webIsUp(): Promise<boolean> {
 /**
  * Raw session token for the smoke-test user (feryadialoi@gmail.com).
  * Real sign-in is Google OIDC and cannot be automated, so tests authenticate
- * by injecting an `go_session` cookie. Override with
- * GATEOS_E2E_SESSION_TOKEN.
+ * by injecting an `sg_session` cookie. Override with
+ * STEIN_GATE_E2E_SESSION_TOKEN.
  */
 export function sessionToken(): string | null {
-  const fromEnv = process.env.GATEOS_E2E_SESSION_TOKEN;
+  const fromEnv = process.env.STEIN_GATE_E2E_SESSION_TOKEN;
   if (fromEnv && fromEnv.trim().length > 0) return fromEnv.trim();
   try {
     const fromFile = readFileSync(SMOKE_TOKEN_FILE, "utf8").trim();
@@ -51,7 +51,7 @@ interface ApiPlaywright {
 
 /**
  * Fresh authenticated APIRequestContext (or null after reporting a reason).
- * Auth is at the HTTP level via the go_session cookie header; API-level calls
+ * Auth is at the HTTP level via the sg_session cookie header; API-level calls
  * go through the web app proxy at :3000 (browser CORS blocks direct :8080
  * fetches, so the request fixture is the right vehicle).
  */
@@ -61,7 +61,7 @@ export async function makeAuthedContext(
 ): Promise<APIRequestContext | null> {
   const token = sessionToken();
   if (!token) {
-    skip("no session token: set GATEOS_E2E_SESSION_TOKEN or place a raw token in /tmp/smoke_session_token");
+    skip("no session token: set STEIN_GATE_E2E_SESSION_TOKEN or place a raw token in /tmp/smoke_session_token");
     return null;
   }
   if (!(await webIsUp())) {
@@ -165,7 +165,7 @@ export async function mcpInitialize(
         params: {
           protocolVersion: "2025-06-18",
           capabilities: {},
-          clientInfo: { name: "gateos-e2e", version: "1.0.0" },
+          clientInfo: { name: "stein-gate-e2e", version: "1.0.0" },
         },
       },
     })

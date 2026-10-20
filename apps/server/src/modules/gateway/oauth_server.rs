@@ -1,6 +1,6 @@
 //! /mcp downstream OAuth 2.1 authorization server (MCP auth framework):
 //! protected-resource + AS metadata, dynamic client registration, browser
-//! consent through the user's GateOS SSO session, token exchange and
+//! consent through the user's Stein-Gate SSO session, token exchange and
 //! refresh. SECURITY-SENSITIVE.
 
 use std::time::Duration;
@@ -99,36 +99,16 @@ fn browser_authorize_url(state: &AppState) -> String {
 // ---------------------------------------------------------------------------
 
 pub async fn protected_resource_metadata(State(state): State<AppState>) -> Response {
-    let resource = public_mcp_url(&state);
-    resource_metadata(state, resource).into_response()
-}
-
-/// Path-form metadata for a virtual endpoint: the resource is the exact
-/// /mcp/v/{endpoint} URL so the agent's `resource` parameter matches what it
-/// connects to (scope pinning then happens at consent time, ADR-0007).
-pub async fn protected_resource_metadata_endpoint(
-    State(state): State<AppState>,
-    axum::extract::Path(endpoint): axum::extract::Path<String>,
-) -> Response {
-    let resource = format!(
-        "{}/mcp/v/{}",
-        state.config.public_mcp_base_url.trim_end_matches('/'),
-        endpoint
-    );
-    resource_metadata(state, resource).into_response()
-}
-
-fn resource_metadata(state: AppState, resource: String) -> impl IntoResponse {
-    let authorization_servers = serde_json::json!([public_issuer(&state)]);
     (
         StatusCode::OK,
         Json(serde_json::json!({
-            "resource": resource,
-            "authorization_servers": authorization_servers,
+            "resource": public_mcp_url(&state),
+            "authorization_servers": [public_issuer(&state)],
             "scopes_supported": ["mcp"],
             "bearer_methods_supported": ["header"],
         })),
     )
+        .into_response()
 }
 
 pub async fn authorization_server_metadata(State(state): State<AppState>) -> Response {
@@ -265,16 +245,12 @@ pub async fn authorize(
 
     let flow_id = match clientauth::create_flow(
         &state.pool,
-        clientauth::FlowRequest {
-            client_id: &q.client_id,
-            redirect_uri: &q.redirect_uri,
-            run_state: &state_param,
-            code_challenge: &q.code_challenge,
-            scopes: &scopes,
-            // Virtual-server restriction is chosen at consent time (below).
-            virtual_server_id: None,
-            ttl: FLOW_TTL,
-        },
+        &q.client_id,
+        &q.redirect_uri,
+        &state_param,
+        &q.code_challenge,
+        &scopes,
+        FLOW_TTL,
     )
     .await
     {
@@ -306,39 +282,19 @@ pub async fn consent_info(
         .await?
         .ok_or(ApiError::not_found())?;
 
-    // Optional choice data for the consent page: the user's active virtual
-    // servers, so a client grant can be limited to a single curated server.
-    let virtual_servers = sqlx::query_as::<_, (Uuid, String)>(
-        "SELECT id, name FROM virtual_servers \
-         WHERE owner_user_id = $1 AND status = 'active' ORDER BY created_at ASC",
-    )
-    .bind(_user.user_id)
-    .fetch_all(&state.pool)
-    .await
-    .unwrap_or_default();
-
     Ok(Json(serde_json::json!({
         "flow_id": flow_id,
         "client_name": registration.client_name,
         "scopes": flow.scopes,
         "redirect_uri": flow.redirect_uri,
-        "virtual_servers": virtual_servers
-            .iter()
-            .map(|(id, name)| serde_json::json!({ "id": id, "name": name }))
-            .collect::<Vec<_>>(),
     })))
 }
 
 /// POST /api/v1/client-apps/{flow_id}/approve — issue the code + redirect URL.
-/// The consent UI may pass an optional `virtual_server_id` restricting the
-/// grant to a single owned, active virtual server (ADR-0007). The scope is
-/// validated here and inherited by the grant; it can never be widened
-/// afterwards (refresh rotations carry it as-is).
 pub async fn approve(
     State(state): State<AppState>,
     user: AuthUser,
     Path(flow_id): Path<Uuid>,
-    body: axum::body::Bytes,
 ) -> Result<Json<serde_json::Value>, ApiError> {
     let flow = clientauth::flow_by_id(&state.pool, flow_id)
         .await?
@@ -347,41 +303,7 @@ pub async fn approve(
         return Err(ApiError::not_found());
     }
 
-    let requested_scope: Option<serde_json::Value> = if body.is_empty() {
-        None
-    } else {
-        Some(
-            serde_json::from_slice(&body)
-                .map_err(|_| ApiError::validation("invalid consent body"))?,
-        )
-    };
-    let virtual_server_choice: Option<Uuid> = requested_scope
-        .as_ref()
-        .and_then(|b| b.get("virtual_server_id"))
-        .and_then(serde_json::Value::as_str)
-        .and_then(|raw| raw.parse::<Uuid>().ok());
-    if let Some(vs_id) = virtual_server_choice {
-        // Ownership + active-checked: a foreign or non-active server id is
-        // indistinguishable from a missing one.
-        let owned = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM virtual_servers \
-             WHERE id = $1 AND owner_user_id = $2 AND status = 'active'",
-        )
-        .bind(vs_id)
-        .bind(user.user_id)
-        .fetch_optional(&state.pool)
-        .await
-        .map_err(|e| ApiError::internal(format!("consent scope lookup failed: {e}")))?;
-        if owned.is_none() {
-            return Err(ApiError::validation(
-                "virtual_server_id does not reference an active owned virtual server",
-            ));
-        }
-    }
-
-    let code = clientauth::issue_code(&state.pool, flow_id, user.user_id, virtual_server_choice)
-        .await
-        .map_err(ApiError::from)?;
+    let code = clientauth::issue_code(&state.pool, flow_id, user.user_id).await?;
 
     crate::modules::audit::record(
         &state.pool,
@@ -389,10 +311,7 @@ pub async fn approve(
         "client_app.authorized",
         Some("client_app"),
         Some(user.user_id),
-        serde_json::json!({
-            "scopes": flow.scopes,
-            "virtual_server_id": virtual_server_choice,
-        }),
+        serde_json::json!({ "scopes": flow.scopes, "redirect_uri": flow.redirect_uri }),
     )
     .await;
 

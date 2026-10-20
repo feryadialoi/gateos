@@ -1,4 +1,4 @@
-# GateOS — Decision Log
+# Stein-Gate — Decision Log
 
 Append-only log of notable decisions. Full ADRs in docs/adr/.
 
@@ -12,6 +12,3 @@ Append-only log of notable decisions. Full ADRs in docs/adr/.
 | 2026-10-17 | AES-256-GCM envelope v1:{key_id}:{base64(nonce‖ct‖tag)} | authenticated encryption, rotation-ready | ADR-0002 / security-model |
 | 2026-10-17 | MCP protocol sessions in-memory with TTL | ephemeral by protocol; Postgres-backed registry noted for horizontal scaling | ADR-0003 |
 | 2026-10-17 | Stable per-owner `slug` at creation; tool names `{slug}__{tool}` | rename-stable, deterministic namespacing | domain-model |
-| 2026-10-19 | Virtual servers extend existing `go_`/`gom_` credentials with an optional `virtual_server_id`; paths/ids never authorize | no parallel token scheme; zero-window revocation; legacy global access preserved when scope is NULL | ADR-0007 |
-| 2026-10-19 | Virtual mappings route stored `(connection_id, upstream_name)` pairs; fingerprint = SHA-256 of `{name, inputSchema}` | public names never select a route; description-only changes stay cosmetic; structural changes stop serving until accepted | ADR-0007 |
-| 2026-10-19 | Virtual capability aliases: generated `{slug}__{tool}`, explicit aliases `[a-z0-9_-]` without `__`, reserved protocol names rejected | collision-safe, stable, protocol-coherent; uniqueness enforced by DB + domain | ADR-0007 |

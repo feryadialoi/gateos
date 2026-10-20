@@ -1,10 +1,10 @@
-//! GateOS binary: config, telemetry, database bootstrap, HTTP server.
+//! Stein-Gate binary: config, telemetry, database bootstrap, HTTP server.
 
 use std::sync::Arc;
 
-use gateos_server::app_state::AppState;
-use gateos_server::modules::identity::infrastructure::oidc::{LazyOidc, OidcSettings};
-use gateos_server::{bootstrap, config::Config, platform};
+use stein_gate_server::app_state::AppState;
+use stein_gate_server::modules::identity::infrastructure::oidc::{LazyOidc, OidcSettings};
+use stein_gate_server::{bootstrap, config::Config, platform};
 
 #[tokio::main]
 async fn main() {
@@ -18,7 +18,10 @@ async fn main() {
 
     // OTLP guard must live for the whole process (flushes spans on shutdown).
     let _telemetry = platform::telemetry::init(&cfg.log_level, &cfg.log_format);
-    tracing::info!(environment = cfg.environment.as_str(), "starting gateos");
+    tracing::info!(
+        environment = cfg.environment.as_str(),
+        "starting stein-gate"
+    );
 
     let pool = match platform::db::create_pool(&cfg.database_url).await {
         Ok(pool) => pool,
@@ -49,7 +52,7 @@ async fn main() {
         redirect_url,
     }));
     let identity = Arc::new(
-        gateos_server::modules::identity::application::IdentityService::new(
+        stein_gate_server::modules::identity::application::IdentityService::new(
             pool.clone(),
             lazy_oidc,
             cfg.session_ttl,
@@ -59,7 +62,7 @@ async fn main() {
 
     // Credential encryption requires the external master key (AES-256-GCM).
     let encryption = Arc::new(
-        gateos_server::modules::credentials::CredentialEncryption::from_config(&cfg.encryption)
+        stein_gate_server::modules::credentials::CredentialEncryption::from_config(&cfg.encryption)
             .unwrap_or_else(|e| {
                 tracing::warn!(
                     error = %e,
@@ -67,39 +70,32 @@ async fn main() {
                 );
                 // A placeholder that fails loudly on first credential use; never
                 // silently accepts writes with a stray key.
-                gateos_server::modules::credentials::CredentialEncryption::disabled()
+                stein_gate_server::modules::credentials::CredentialEncryption::disabled()
             }),
     );
 
     let metrics = Arc::new(platform::Metrics::new());
 
-    let ssrf_policy = gateos_server::platform::ssrf::SsrfPolicy {
+    let ssrf_policy = stein_gate_server::platform::ssrf::SsrfPolicy {
         allow_private_networks: cfg.allow_private_networks,
     };
     let upstream = Arc::new(
-        gateos_server::modules::connections::infrastructure::mcp_client::UpstreamManager::new(
+        stein_gate_server::modules::connections::infrastructure::mcp_client::UpstreamManager::new(
             ssrf_policy,
             metrics.clone(),
         ),
     );
 
-    let gateway_credentials =
-        Arc::new(gateos_server::modules::credentials::GatewayCredentialService::new(pool.clone()));
+    let gateway_credentials = Arc::new(
+        stein_gate_server::modules::credentials::GatewayCredentialService::new(pool.clone()),
+    );
     let connections = Arc::new(
-        gateos_server::modules::connections::application::ConnectionsService::new(
+        stein_gate_server::modules::connections::application::ConnectionsService::new(
             pool.clone(),
             upstream,
             ssrf_policy,
             encryption,
             cfg.browser_base_url.clone(),
-        ),
-    );
-    let servers = Arc::new(
-        gateos_server::modules::servers::application::VirtualServersService::new(
-            pool.clone(),
-            connections.clone(),
-            gateway_credentials.clone(),
-            cfg.public_mcp_base_url.clone(),
         ),
     );
 
@@ -110,8 +106,7 @@ async fn main() {
         identity,
         gateway_credentials,
         connections,
-        servers,
-        core: Arc::new(gateos_server::modules::gateway::GatewayCore::new()),
+        core: Arc::new(stein_gate_server::modules::gateway::GatewayCore::new()),
         auth_limiter: Arc::new(platform::ratelimit::RateLimiter::per_minute(30)),
     };
 

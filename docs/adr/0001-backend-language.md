@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-GateOS is a multi-user MCP gateway holding provider credentials and enforcing per-user isolation. The backend must implement MCP server behavior (toward AI clients) and MCP client behavior (toward upstream providers), persist state in PostgreSQL, and enforce strict security requirements (SSRF, authenticated encryption, audit).
+Stein-Gate is a multi-user MCP gateway holding provider credentials and enforcing per-user isolation. The backend must implement MCP server behavior (toward AI clients) and MCP client behavior (toward upstream providers), persist state in PostgreSQL, and enforce strict security requirements (SSRF, authenticated encryption, audit).
 
 ## Requirements
 - Streamable HTTP MCP transport (server and client roles).
