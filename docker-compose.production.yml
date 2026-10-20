@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-gateos}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-gateos}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gateos} -d ${POSTGRES_DB:-gateos}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  server:
+    image: ghcr.io/feryadialoi/gateos/server:${SHA:-latest}
+    restart: unless-stopped
+    environment:
+      GATEOS_ENVIRONMENT: production
+      GATEOS_DATABASE_URL: postgres://gateos:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-gateos}
+      GATEOS_BIND_ADDR: 0.0.0.0:8080
+      GATEOS_BROWSER_BASE_URL: ${GATEOS_BROWSER_BASE_URL:?set in .env}
+      GATEOS_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:?set in .env}
+      GATEOS_GOOGLE_CLIENT_ID: ${GATEOS_GOOGLE_CLIENT_ID:?set in .env}
+      GATEOS_GOOGLE_CLIENT_SECRET: ${GATEOS_GOOGLE_CLIENT_SECRET:?set in .env}
+      GATEOS_ENCRYPTION_KEY: ${GATEOS_ENCRYPTION_KEY:?set in .env}
+      GATEOS_ENCRYPTION_KEY_ID: ${GATEOS_ENCRYPTION_KEY_ID:-k1}
+      GATEOS_ALLOW_PRIVATE_NETWORKS: ${GATEOS_ALLOW_PRIVATE_NETWORKS:-false}
+      GATEOS_ALLOWED_ORIGINS: ${GATEOS_ALLOWED_ORIGINS:?set in .env}
+      GATEOS_LOG_LEVEL: info
+      GATEOS_LOG_FORMAT: json
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "command -v curl >/dev/null && curl -sf http://127.0.0.1:8080/healthz || true"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    image: ghcr.io/feryadialoi/gateos/web:${SHA:-latest}
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_API_PROXY_HOST: http://server:8080
+      NEXT_PUBLIC_USE_MOCKS: "false"
+    ports:
+      - "3000:3000"
+    depends_on:
+      - server
+
+volumes:
+  postgres-data:
