@@ -77,6 +77,15 @@ type Form = {
   credential: string;
 };
 
+const INITIAL_FORM: Form = {
+  template: "custom",
+  display_name: "",
+  description: "",
+  server_url: "",
+  auth_type: "none",
+  credential: "",
+};
+
 const detailsSchema = z.object({
   display_name: z
     .string()
@@ -114,6 +123,17 @@ export function NewConnectionWizard() {
     setForm((prev) => ({ ...prev, ...partial }));
     setStepError(null);
   };
+
+  // Secrets and progress never survive the wizard: success, re-entry, or
+  // landing back at step 1 all land on a pristine form. The credential in
+  // particular must not outlive the submit that consumed it.
+  function resetWizard() {
+    setForm({ ...INITIAL_FORM });
+    setStepError(null);
+    setTestResult(null);
+    setStep(0);
+    validatedFor.current = null;
+  }
 
   function pickTemplate(templateId: TemplateId) {
     const template = templates.find((t) => t.id === templateId);
@@ -239,6 +259,9 @@ export function NewConnectionWizard() {
       {
         loading: "Creating connection…",
         success: async (connection) => {
+          // The form never survives a successful submit: clear it before any
+          // navigation so the wizard cannot show stale data afterwards.
+          resetWizard();
           if (form.auth_type === "oauth") {
             await startOauth(connection.id);
             return "Opening provider sign-in…";
@@ -403,7 +426,8 @@ export function NewConnectionWizard() {
                         ? "TypeSafe API key (ts_live_…)"
                         : "ghp_… or any bearer token"
                     }
-                    autoComplete="off"
+                    autoComplete="new-password"
+                    spellCheck={false}
                     autoFocus
                   />
                   <p className="text-xs text-subtle">
