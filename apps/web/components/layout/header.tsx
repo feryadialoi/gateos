@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Route, ArrowUpRight } from "lucide-react";
 import { mockMode } from "@/lib/api/client";
+import { freshNewConnectionHref } from "@/lib/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UserMenu } from "@/components/layout/user-menu";
@@ -27,6 +28,14 @@ function titleFor(pathname: string) {
 
 export function Header() {
   const pathname = usePathname();
+  const router = useRouter();
+  const followLink = (event: React.MouseEvent) => {
+    const fresh = freshNewConnectionHref(pathname);
+    if (fresh) {
+      event.preventDefault();
+      router.push(fresh);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/80 px-4 backdrop-blur lg:px-8">
@@ -48,6 +57,7 @@ export function Header() {
       <div className="ml-auto flex items-center gap-3">
         <Link
           href="/connections/new"
+          onClick={followLink}
           className="hidden h-8 items-center gap-1.5 rounded-md bg-accent px-2.5 text-[13px] font-medium text-accent-fg transition hover:bg-accent/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:inline-flex"
         >
           <Route className="size-3.5" aria-hidden />

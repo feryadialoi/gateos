@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   ChevronDown,
@@ -14,6 +14,7 @@ import {
   Settings,
 } from "lucide-react";
 import { GateMark, Wordmark } from "@/components/layout/wordmark";
+import { freshNewConnectionHref } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
 type NavItem = {
@@ -46,9 +47,19 @@ function isActive(pathname: string, href: string) {
 
 export function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(nav.map((item) => [item.label, item.defaultOpen ?? false])),
   );
+
+  // Re-entering the wizard restarts it from scratch (see WizardMount).
+  const followLink = (href: string) => (event: React.MouseEvent) => {
+    const fresh = freshNewConnectionHref(pathname);
+    if (href === "/connections/new" && fresh) {
+      event.preventDefault();
+      router.push(fresh);
+    }
+  };
 
   return (
     <aside className="sticky top-0 flex h-dvh w-14 shrink-0 flex-col border-r border-line bg-surface lg:w-60">
@@ -120,6 +131,7 @@ export function Sidebar() {
                     <Link
                       key={sub.href}
                       href={sub.href}
+                      onClick={followLink(sub.href)}
                       aria-current={pathname === sub.href ? "page" : undefined}
                       className={cn(
                         "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors",

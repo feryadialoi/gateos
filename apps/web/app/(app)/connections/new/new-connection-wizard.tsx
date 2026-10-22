@@ -15,6 +15,7 @@ import {
   PlugZap,
   ShieldOff,
   KeyRound,
+  ListChecks,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api/client";
@@ -44,6 +45,14 @@ const templates = [
     server_url: "https://api.githubcopilot.com/mcp/",
     auth_type: "bearer" as const,
     hint: "GitHub's MCP endpoint requires a Personal Access Token (classic or fine-grained).",
+  },
+  {
+    id: "jev",
+    name: "Jev (TypeSafe)",
+    icon: ListChecks,
+    server_url: "builtin://jev",
+    auth_type: "bearer" as const,
+    hint: "Classification tools (jev) served by GateOS itself, powered by your TypeSafe API key. Mint a dedicated key for this connection.",
   },
   {
     id: "custom",
@@ -127,11 +136,17 @@ export function NewConnectionWizard() {
       setStepError(parsed.error.issues[0]?.message ?? "Check the fields above");
       return;
     }
-    // Suggest a display name from the URL when the user left it empty.
+    // Suggest a display name from the URL when the user left it empty. A
+    // builtin:// URL has no public host, so use its server name.
     if (!form.display_name.trim()) {
       try {
-        const host = new URL(form.server_url).hostname.replace(/^www\./, "");
-        patch({ display_name: host.split(".")[0].replace(/(^|[-_])(\w)/g, (m) => m.toUpperCase()) });
+        if (form.server_url.trim().startsWith("builtin://")) {
+          const server = form.server_url.trim().replace(/^builtin:\/\//, "");
+          patch({ display_name: server.replace(/(^|[-_])(\w)/g, (m) => m.toUpperCase()) });
+        } else {
+          const host = new URL(form.server_url).hostname.replace(/^www\./, "");
+          patch({ display_name: host.split(".")[0].replace(/(^|[-_])(\w)/g, (m) => m.toUpperCase()) });
+        }
       } catch {
         setStepError("Enter a valid URL including https://");
         return;
@@ -263,6 +278,17 @@ export function NewConnectionWizard() {
   const nextLabel =
     step === 1 ? "Next" : step === 2 ? "Next" : step === 3 && isOauth ? "Continue" : "Create connection";
 
+  // Placeholder mirrors the chosen template so the example never drifts from
+  // what the user is actually connecting.
+  const displayNamePlaceholder =
+    form.template === "notion"
+      ? "e.g. Notion (workspace)"
+      : form.template === "github"
+        ? "e.g. GitHub (org)"
+        : form.template === "jev"
+          ? "e.g. Jev (TypeSafe)"
+          : "e.g. Prod MCP server";
+
   return (
     <Card className="overflow-hidden">
       {/* progress */}
@@ -312,7 +338,7 @@ export function NewConnectionWizard() {
                   id="display_name"
                   value={form.display_name}
                   onChange={(e) => patch({ display_name: e.target.value })}
-                  placeholder="e.g. Notion (workspace)"
+                  placeholder={displayNamePlaceholder}
                   maxLength={100}
                   autoFocus
                 />
@@ -328,7 +354,8 @@ export function NewConnectionWizard() {
                   className="font-mono text-[13px]"
                 />
                 <p className="text-xs text-subtle">
-                  Must be a streamable-HTTP MCP endpoint.
+                  A streamable-HTTP MCP endpoint, or a builtin:// server served
+                  by GateOS itself.
                 </p>
               </div>
               <div className="grid gap-1.5">
@@ -371,13 +398,19 @@ export function NewConnectionWizard() {
                     type="password"
                     value={form.credential}
                     onChange={(e) => patch({ credential: e.target.value })}
-                    placeholder="ghp_… or any bearer token"
+                    placeholder={
+                      form.server_url.trim().startsWith("builtin://")
+                        ? "TypeSafe API key (ts_live_…)"
+                        : "ghp_… or any bearer token"
+                    }
                     autoComplete="off"
                     autoFocus
                   />
                   <p className="text-xs text-subtle">
-                    Stored write-only by the backend. It is never returned or
-                    displayed again.
+                    Stored AES-encrypted and write-only: never returned or
+                    displayed again. Use a dedicated, revocable key — not your
+                    primary one — since the gateway operator holds credentials
+                    server-side to call upstreams on your behalf.
                   </p>
                 </div>
               ) : (
@@ -432,7 +465,7 @@ export function NewConnectionWizard() {
             title="Review and create"
             description="Double-check before the gateway stores the connection."
           >
-            <dl className="grid gap-3 rounded-md border border-line bg-raised p-4 text-[13px]">
+            <dl className="grid min-w-0 gap-3 overflow-hidden rounded-md border border-line bg-raised p-4 text-[13px]">
               <Row label="Name">
                 <span className="font-medium text-fg">{form.display_name.trim()}</span>
               </Row>
@@ -454,10 +487,10 @@ export function NewConnectionWizard() {
               <Row label="Handshake">
                 {testResult?.ok ? (
                   <span className="flex items-center gap-1.5 text-success">
-                    <CircleCheck className="size-3.5" aria-hidden />
+                    <CircleCheck className="size-3.5 shrink-0" aria-hidden />
                     ok
                     {testResult.server_info
-                      ? ` · ${testResult.server_info.name} ${testResult.server_info.version}`
+                      ? ` · ${handshakeLabel(testResult.server_info.name, testResult.server_info.version)}`
                       : ""}
                   </span>
                 ) : (
@@ -545,8 +578,11 @@ function StepShell({
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <dt className="text-subtle">{label}</dt>
+    // min-w-0 overrides every grid item's default `min-width: auto`, so a long
+    // unbreakable value (e.g. an upstream server version) truncates instead of
+    // blowing the card out sideways.
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <dt className="shrink-0 text-subtle">{label}</dt>
       <dd className="min-w-0 truncate text-right">{children}</dd>
     </div>
   );
@@ -637,7 +673,7 @@ function ValidationResult({
         <dl className="tnum mt-3 grid gap-1.5 text-[13px]">
           {result.server_info ? (
             <>
-              <Line label="Server" value={`${result.server_info.name} ${result.server_info.version}`} />
+              <Line label="Server" value={handshakeLabel(result.server_info.name, result.server_info.version)} />
               <Line label="Protocol" value={result.server_info.protocol_version} />
             </>
           ) : null}
@@ -697,4 +733,13 @@ function Line({ label, value }: { label: string; value: string }) {
       <dd className="text-fg">{value}</dd>
     </div>
   );
+}
+
+// Some upstreams self-identify as "<name> <name>/version" (GitHub's MCP server
+// reports version `github-mcp-server/remote-…`). Show the suffix once.
+function handshakeLabel(name: string, version: string): string {
+  if (version === name) return name;
+  if (version.startsWith(`${name}/`)) return `${name} ${version.slice(name.length + 1)}`;
+  if (version.startsWith(`${name} `)) return version;
+  return `${name} ${version}`;
 }
