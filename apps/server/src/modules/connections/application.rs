@@ -16,6 +16,7 @@ use super::domain::{
 use super::infrastructure as repo;
 use super::infrastructure::mcp_client::{UpstreamError, UpstreamManager};
 use crate::modules::credentials::CredentialEncryption;
+use crate::modules::jev::{self, JevProvider, TRANSPORT_BUILTIN};
 
 type UpstreamService = Arc<rmcp::service::RunningService<rmcp::service::RoleClient, ()>>;
 
@@ -25,6 +26,9 @@ pub struct ConnectionsService {
     policy: crate::platform::ssrf::SsrfPolicy,
     encryption: Arc<CredentialEncryption>,
     browser_base_url: url::Url,
+    /// Builtin tool provider (builtin://jev connections execute here, not
+    /// against an upstream MCP session).
+    builtin: Arc<JevProvider>,
 }
 
 impl ConnectionsService {
@@ -39,6 +43,7 @@ impl ConnectionsService {
         policy: crate::platform::ssrf::SsrfPolicy,
         encryption: Arc<CredentialEncryption>,
         browser_base_url: url::Url,
+        builtin: Arc<JevProvider>,
     ) -> Self {
         Self {
             pool,
@@ -46,6 +51,7 @@ impl ConnectionsService {
             policy,
             encryption,
             browser_base_url,
+            builtin,
         }
     }
 
@@ -77,6 +83,7 @@ impl ConnectionsService {
             description.as_deref(),
             url.as_str(),
             auth_type,
+            jev::transport_type_for(url.as_str()),
         )
         .await
         .map_err(|e| match &e {
@@ -140,6 +147,7 @@ impl ConnectionsService {
                 description: description.as_deref(),
                 server_url: url.as_str(),
                 auth_type,
+                transport_type: jev::transport_type_for(url.as_str()),
             },
         )
         .await
@@ -237,6 +245,9 @@ impl ConnectionsService {
         input: ConnectionInput,
     ) -> Result<TestResult, ConnectionError> {
         let (_, _, url, auth_type, secret) = validate_input(&self.policy, &input)?;
+        if url.scheme() == BUILTIN_SCHEME {
+            return Ok(self.probe_builtin(secret).await);
+        }
         let bearer = secret.filter(|_| auth_type == "bearer");
         self.probe_upstream(url.as_str(), bearer).await
     }
@@ -250,9 +261,16 @@ impl ConnectionsService {
         // Credential loading (bearer secret / oauth refresh) is part of the
         // test: failures surface as a graceful auth_failed TestResult, not a
         // transport error, so the UI can render actionable guidance.
-        let result = match self.upstream_bearer(&connection).await {
-            Ok(bearer) => self.probe_upstream(&connection.server_url, bearer).await?,
-            Err(e) => crate_test_failure(e),
+        let result = if is_builtin(&connection) {
+            match self.upstream_bearer(&connection).await {
+                Ok(bearer) => self.probe_builtin(bearer).await,
+                Err(e) => crate_test_failure(e),
+            }
+        } else {
+            match self.upstream_bearer(&connection).await {
+                Ok(bearer) => self.probe_upstream(&connection.server_url, bearer).await?,
+                Err(e) => crate_test_failure(e),
+            }
         };
 
         repo::record_test_result(
@@ -282,6 +300,10 @@ impl ConnectionsService {
         let connection = repo::find_owned(&self.pool, owner_user_id, id)
             .await?
             .ok_or(ConnectionError::NotFound)?;
+
+        if is_builtin(&connection) {
+            return self.refresh_builtin(owner_user_id, &connection).await;
+        }
 
         let bearer = self.upstream_bearer(&connection).await?;
         // A fresh session captures current server metadata.
@@ -329,6 +351,49 @@ impl ConnectionsService {
         .await;
 
         self.capabilities(owner_user_id, id).await
+    }
+
+    /// Builtin connections need no discovery round-trip: the catalog and the
+    /// snapshot both come from this build, so Refresh only persists them.
+    async fn refresh_builtin(
+        &self,
+        owner_user_id: Uuid,
+        connection: &Connection,
+    ) -> Result<Value, ConnectionError> {
+        let entries = builtin_tool_entries();
+        let tools_json: Vec<Value> = entries
+            .iter()
+            .map(|(name, title, description, schema)| {
+                serde_json::json!({
+                    "name": name, "title": title,
+                    "description": description, "inputSchema": schema,
+                })
+            })
+            .collect();
+
+        crate::modules::catalog::store_snapshot(
+            &self.pool,
+            connection.id,
+            Some(jev::BUILTIN_SERVER_NAME),
+            Some(self.builtin.model()),
+            Some(jev::TRANSPORT_BUILTIN),
+            Value::Array(tools_json),
+        )
+        .await?;
+
+        repo::record_test_result(&self.pool, owner_user_id, connection.id, true, true).await?;
+
+        crate::modules::audit::record(
+            &self.pool,
+            Some(owner_user_id),
+            "connection.refreshed",
+            Some("connection"),
+            Some(connection.id),
+            serde_json::json!({ "tools": entries.len() }),
+        )
+        .await;
+
+        self.capabilities(owner_user_id, connection.id).await
     }
 
     /// Latest capability snapshot for an owned connection (never 404s empty).
@@ -791,6 +856,10 @@ impl ConnectionsService {
         &self,
         connection: &Connection,
     ) -> Result<Vec<(String, Option<String>, String, Value)>, ConnectionError> {
+        // Builtin tools are defined by this build: no discovery, no network.
+        if is_builtin(connection) {
+            return Ok(builtin_tool_entries());
+        }
         let bearer = self.upstream_bearer(connection).await?;
         let service = self.connect_timed(&connection.server_url, bearer).await?;
         let peer = service.peer();
@@ -958,6 +1027,48 @@ impl ConnectionsService {
         }
     }
 
+    /// Credential check for a builtin connection: an authenticated GET that
+    /// verifies the TypeSafe key without spending answer tokens.
+    async fn probe_builtin(&self, bearer: Option<String>) -> TestResult {
+        let started = Instant::now();
+        let api_key = match bearer {
+            // Same message shape as a missing bearer credential on live
+            // connections, so the UI renders one auth_failed guidance card.
+            None => return crate_test_failure(missing_credential_error()),
+            Some(key) => key,
+        };
+        match self.builtin.probe(&api_key).await {
+            Ok(()) => TestResult {
+                ok: true,
+                latency_ms: Some(started.elapsed().as_millis() as i64),
+                server_info: Some(super::domain::ServerInfo {
+                    name: jev::BUILTIN_SERVER_NAME.to_owned(),
+                    version: self.builtin.model().to_owned(),
+                    protocol_version: TRANSPORT_BUILTIN.to_owned(),
+                }),
+                error: None,
+                checked_at: rfc3339_now(),
+            },
+            Err(message) => {
+                let code = if message.contains("rejected") {
+                    "auth_failed"
+                } else {
+                    "network_error"
+                };
+                TestResult {
+                    ok: false,
+                    latency_ms: Some(started.elapsed().as_millis() as i64),
+                    server_info: None,
+                    error: Some(super::domain::TestError {
+                        code: code.to_owned(),
+                        message,
+                    }),
+                    checked_at: rfc3339_now(),
+                }
+            }
+        }
+    }
+
     async fn connect_timed(
         &self,
         url: &str,
@@ -1102,6 +1213,33 @@ type ValidatedConnectionInput = (
     Option<String>,
 );
 
+const BUILTIN_SCHEME: &str = "builtin";
+
+/// Builtin connections carry the transport in their persisted column: tools
+/// live inside this build, so nothing ever dials connection.server_url.
+fn is_builtin(connection: &Connection) -> bool {
+    connection.transport_type == BUILTIN_SCHEME
+}
+
+fn missing_credential_error() -> ConnectionError {
+    ConnectionError::Upstream("connection requires a credential that is not stored".into())
+}
+
+/// The builtin catalog, shaped for the gateway's tools/list flow.
+fn builtin_tool_entries() -> Vec<(String, Option<String>, String, Value)> {
+    jev::tools::tool_catalog()
+        .into_iter()
+        .map(|tool| {
+            (
+                tool.name.to_owned(),
+                None,
+                tool.description.to_owned(),
+                tool.input_schema,
+            )
+        })
+        .collect()
+}
+
 fn validate_input(
     policy: &crate::platform::ssrf::SsrfPolicy,
     input: &ConnectionInput,
@@ -1119,12 +1257,23 @@ fn validate_input(
             "description must be at most 500 characters".into(),
         ));
     }
-    let url = policy
-        .validate_url(input.server_url.trim())
-        .map_err(ConnectionError::Ssrf)?;
+    let server_url = input.server_url.trim();
+    let url = match server_url.strip_prefix("builtin://") {
+        Some(_) => jev::validate_builtin_url(server_url).map_err(ConnectionError::Validation)?,
+        None => policy
+            .validate_url(server_url)
+            .map_err(ConnectionError::Ssrf)?,
+    };
 
     let auth_type =
         super::domain::AuthType::parse(&input.auth_type).map_err(ConnectionError::Validation)?;
+    if url.scheme() == BUILTIN_SCHEME && auth_type != super::domain::AuthType::Bearer {
+        return Err(ConnectionError::Validation(
+            "builtin connections require auth_type bearer with the provider's API key \
+             as the credential"
+                .into(),
+        ));
+    }
     let secret = match auth_type {
         super::domain::AuthType::Bearer => {
             let s = input
@@ -1174,5 +1323,65 @@ impl UpstreamError {
             UpstreamError::Other(e) => ConnectionError::Upstream(e),
             UpstreamError::Timeout => ConnectionError::Upstream("upstream timed out".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod builtin_validation_tests {
+    use super::*;
+
+    fn input(server_url: &str, auth_type: &str, credential: Option<&str>) -> ConnectionInput {
+        ConnectionInput {
+            display_name: "Jev".into(),
+            description: None,
+            server_url: server_url.into(),
+            auth_type: auth_type.into(),
+            credential: credential.map(ToString::to_string),
+        }
+    }
+
+    #[test]
+    fn builtin_jev_requires_a_bearer_credential() {
+        let policy = crate::platform::ssrf::SsrfPolicy::default();
+
+        let with_key = validate_input(
+            &policy,
+            &input("builtin://jev", "bearer", Some("ts_live_abc")),
+        )
+        .expect("bearer is required and present");
+        assert_eq!(with_key.2.scheme(), "builtin");
+        assert_eq!(with_key.2.as_str(), "builtin://jev");
+
+        let without_key = validate_input(&policy, &input("builtin://jev", "bearer", None))
+            .expect_err("bearer requires a credential");
+        assert!(without_key.to_string().contains("credential"));
+
+        let with_none = validate_input(&policy, &input("builtin://jev", "none", None))
+            .expect_err("builtin needs bearer");
+        assert!(with_none.to_string().contains("bearer"), "{with_none}");
+    }
+
+    #[test]
+    fn builtin_urls_other_than_jev_are_unknown() {
+        let policy = crate::platform::ssrf::SsrfPolicy::default();
+        let error = validate_input(&policy, &input("builtin://mystery", "bearer", Some("k")))
+            .expect_err("unknown builtin server");
+        assert!(
+            error.to_string().contains("unknown builtin server"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn https_servers_keep_the_existing_rules() {
+        let policy = crate::platform::ssrf::SsrfPolicy::default();
+        assert!(validate_input(&policy, &input("https://example.com/mcp", "none", None)).is_ok());
+        // The SSRF policy still applies to non-builtin URLs.
+        let error = validate_input(&policy, &input("https://127.0.0.1/mcp", "none", None))
+            .expect_err("loopback urls stay blocked");
+        assert!(
+            matches!(error, ConnectionError::Ssrf(_)),
+            "ssrf still enforced: {error}"
+        );
     }
 }

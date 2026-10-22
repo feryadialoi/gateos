@@ -30,6 +30,7 @@ Overall Progress: ~95%
 | OBS-001 | OTLP trace export behind GATEOS_OTEL_EXPORTER_OTLP_ENDPOINT | Backend | DONE (ADR-0006) |
 | QA-002 | Playwright e2e per PLAN §18 scenarios 1–9 | QA | DONE (9/9 passing) |
 | FUT-001 | Multi-node hardening: shared MCP session registry, shared rate-limit store | Backend | DOCUMENTED (future work — current scope is single-node) |
+| JE-001 | Builtin jev server: per-user `builtin://jev` connections, TypeSafe-backed tools served by the gateway | Backend | DONE (tests: jev_provider x12, jev_gateway x1) |
 
 ## Milestones (2026-10-18)
 
@@ -78,6 +79,12 @@ None blocking. Environment notes:
   without stale snapshots blocking).
 - Dev-mode SSRF policy allows private networks + arbitrary ports only behind the
   explicit allow flag.
+- Builtin servers (transport `builtin`, URL `builtin://<name>`) extend the
+  connections model: same per-user rows, credential vault, gateway namespacing
+  and audit trail; tools execute in-process and `server_url` is never dialed.
+  First builtin: `jev` — the six TypeSafe Jev classification tools ported from
+  the jev-mcp reference client, with choice criteria in the documented **object
+  form** (the reference client's array form returns 422 against the live API).
 
 ## Verification evidence (as executed)
 
@@ -93,6 +100,11 @@ None blocking. Environment notes:
 - Frontend: `npm run typecheck && npm run lint && npm run build` — all green
 - Deploy: postgres healthy; server healthz/readyz/metrics/OAuth metadata; web 200;
   fresh-deploy curl walkthrough green; glibc runtime fix (debian:13) documented
+- 2026-10-22 (JE-001): `cargo fmt` clean, `cargo clippy --all-targets` zero
+  warnings; `cargo test` 61 tests green (38 lib incl. builtin URL/validate + new
+  12 stub-provider tools tests + 1 gateway-path builtin + tenant/oauth suites);
+  `npm run typecheck` green. Live API verification: choice criteria object form
+  returns 200, array form returns 422.
 
 ## Next Actions
 

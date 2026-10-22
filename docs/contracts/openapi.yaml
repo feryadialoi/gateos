@@ -573,7 +573,8 @@ components:
         display_name: { type: string }
         description: { type: string, nullable: true }
         server_url: { type: string }
-        transport_type: { type: string, enum: [streamable_http] }
+        transport_type: { type: string, enum: [streamable_http, builtin],
+          description: "streamable_http connects to an external MCP upstream; builtin executes tools inside the gateway (server_url uses the builtin:// scheme)" }
         auth_type: { type: string, enum: [none, bearer, oauth] }
         status: { type: string, enum: [active, disabled] }
         enabled: { type: boolean }

@@ -74,3 +74,26 @@ window is mitigated by using the same pinned resolution for the actual connectio
 
 Metrics labels: route template, status class, tool namespace slug (bounded, user-controlled slugs are
 validated `[a-z0-9-]`), outcome. Never user ids, connection ids, or tool arguments (PLAN §15 metrics rule).
+
+## Operator custody of provider credentials (trust model)
+
+Provider credentials (bearer secrets, OAuth token documents, and the TypeSafe API
+key behind `builtin://jev`) live in `connection_credentials`, encrypted at rest,
+write-only over the API. The operator of the gateway remains inside the trust
+boundary by design: the server process must hold the decryption master key in
+memory and decrypt a credential at call time, because tool calls execute
+server-side whenever an agent invokes the gateway — the user's browser is not
+online then. Per-session client-side unlocks or client-held keys are therefore
+not representable in this architecture; they would break every async tool call.
+
+Residual trust expectations and mitigations, in order of effectiveness:
+
+1. **Least privilege.** Users should mint a dedicated, revocable, spend-bounded
+   provider credential for the gateway instead of reusing a primary key (e.g. a
+   separate TypeSafe key for the jev connection, a fine-grained PAT for GitHub).
+2. **Transparency.** Every tool execution is recorded in the audit trail
+   (`gateway.tool_executed`) with bounded fields; credentials are never returned
+   by any API, written to logs, or included in telemetry labels.
+3. **Self-hosting / auditability.** The code is open source; deployments that do
+   not trust an operator run a single-tenant instance holding their own master
+   key (roadmap: KMS envelope encryption, `key_id` rotation — see above).

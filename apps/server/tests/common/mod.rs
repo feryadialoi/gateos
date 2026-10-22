@@ -70,12 +70,17 @@ pub async fn app_state(database_url: &str) -> AppState {
 
     let gateway_credentials =
         Arc::new(gateos_server::modules::credentials::GatewayCredentialService::new(pool.clone()));
+    let jev = Arc::new(gateos_server::modules::jev::JevProvider::new(
+        gateos_server::modules::jev::client::DEFAULT_BASE_URL,
+        gateos_server::modules::jev::client::DEFAULT_MODEL,
+    ));
     let connections = Arc::new(ConnectionsService::new(
         pool.clone(),
         upstream,
         policy,
         encryption,
         url::Url::parse("http://localhost:3000").unwrap(),
+        jev.clone(),
     ));
 
     AppState {
@@ -86,6 +91,8 @@ pub async fn app_state(database_url: &str) -> AppState {
             browser_base_url: url::Url::parse("http://localhost:3000").unwrap(),
             session_ttl: std::time::Duration::from_secs(3600),
             public_mcp_base_url: "http://127.0.0.1:8080".into(),
+            typesafe_base_url: gateos_server::modules::jev::client::DEFAULT_BASE_URL.into(),
+            typesafe_model: gateos_server::modules::jev::client::DEFAULT_MODEL.into(),
             allow_private_networks: true,
             allowed_origins: vec!["http://localhost:3000".to_string()],
             google: GoogleConfig::default(),
@@ -98,6 +105,7 @@ pub async fn app_state(database_url: &str) -> AppState {
         identity,
         gateway_credentials,
         connections,
+        jev,
         core: Arc::new(gateos_server::modules::gateway::GatewayCore::new()),
         auth_limiter: Arc::new(gateos_server::platform::ratelimit::RateLimiter::per_minute(
             1000,

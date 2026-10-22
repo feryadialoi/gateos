@@ -513,8 +513,11 @@ export interface components {
             display_name: string;
             description?: string | null;
             server_url: string;
-            /** @enum {string} */
-            transport_type: "streamable_http";
+            /**
+             * @description streamable_http connects to an external MCP upstream; builtin executes tools inside the gateway (server_url uses the builtin:// scheme)
+             * @enum {string}
+             */
+            transport_type: "streamable_http" | "builtin";
             /** @enum {string} */
             auth_type: "none" | "bearer" | "oauth";
             /** @enum {string} */

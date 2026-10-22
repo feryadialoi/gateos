@@ -68,10 +68,8 @@ impl SessionRegistry {
             }
         }
         let id = new_session_id();
-        self.sessions.insert(
-            id.clone(),
-            McpSession::new(owner_user_id, protocol_version),
-        );
+        self.sessions
+            .insert(id.clone(), McpSession::new(owner_user_id, protocol_version));
         id
     }
 

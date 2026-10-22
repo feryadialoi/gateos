@@ -10,6 +10,7 @@ use super::domain::Connection;
 
 /// Repositories are owner-scoped by construction (ADR-0004): every function
 /// takes the owner user id and every query filters or inserts it.
+#[allow(clippy::too_many_arguments)] // explicit INSERT column list, self-documenting
 pub async fn insert(
     pool: &PgPool,
     owner_user_id: Uuid,
@@ -18,11 +19,12 @@ pub async fn insert(
     description: Option<&str>,
     server_url: &str,
     auth_type: &str,
+    transport_type: &str,
 ) -> Result<Connection, sqlx::Error> {
     sqlx::query_as::<_, Connection>(
         "INSERT INTO mcp_connections \
-         (owner_user_id, slug, display_name, description, server_url, auth_type) \
-         VALUES ($1, $2, $3, $4, $5, $6) \
+         (owner_user_id, slug, display_name, description, server_url, auth_type, transport_type) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) \
          RETURNING id, owner_user_id, slug, display_name, description, server_url, \
                    transport_type, auth_type, status, enabled, last_connected_at, \
                    last_test_at, last_test_ok, created_at, updated_at",
@@ -33,6 +35,7 @@ pub async fn insert(
     .bind(description)
     .bind(server_url)
     .bind(auth_type)
+    .bind(transport_type)
     .fetch_one(pool)
     .await
 }
@@ -165,6 +168,10 @@ pub struct UpdateSet<'a> {
     pub description: Option<&'a str>,
     pub server_url: &'a str,
     pub auth_type: &'a str,
+    /// Recomputed from the new server_url on every update, so switching a
+    /// connection between builtin:// and an https:// endpoint keeps the
+    /// transport honest.
+    pub transport_type: &'a str,
 }
 
 pub async fn update(
@@ -175,7 +182,7 @@ pub async fn update(
 ) -> Result<Option<Connection>, sqlx::Error> {
     sqlx::query_as::<_, Connection>(
         "UPDATE mcp_connections SET display_name = $3, description = $4, server_url = $5, \
-         auth_type = $6, updated_at = now() \
+         auth_type = $6, transport_type = $7, updated_at = now() \
          WHERE id = $1 AND owner_user_id = $2 \
          RETURNING id, owner_user_id, slug, display_name, description, server_url, \
                    transport_type, auth_type, status, enabled, last_connected_at, \
@@ -187,6 +194,7 @@ pub async fn update(
     .bind(set.description)
     .bind(set.server_url)
     .bind(set.auth_type)
+    .bind(set.transport_type)
     .fetch_optional(pool)
     .await
 }

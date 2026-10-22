@@ -23,6 +23,10 @@ services:
       GATEOS_BIND_ADDR: 0.0.0.0:8080
       GATEOS_BROWSER_BASE_URL: ${GATEOS_BROWSER_BASE_URL:?set in .env}
       GATEOS_PUBLIC_MCP_BASE_URL: ${GATEOS_PUBLIC_MCP_BASE_URL:?set in .env}
+      # Builtin jev tools (builtin://jev connections); users supply their own
+      # TypeSafe API key per connection.
+      GATEOS_TYPESAFE_BASE_URL: ${GATEOS_TYPESAFE_BASE_URL:-https://api.typesafe.ai}
+      GATEOS_TYPESAFE_MODEL: ${GATEOS_TYPESAFE_MODEL:-jev-latest}
       GATEOS_GOOGLE_CLIENT_ID: ${GATEOS_GOOGLE_CLIENT_ID:?set in .env}
       GATEOS_GOOGLE_CLIENT_SECRET: ${GATEOS_GOOGLE_CLIENT_SECRET:?set in .env}
       GATEOS_ENCRYPTION_KEY: ${GATEOS_ENCRYPTION_KEY:?set in .env}

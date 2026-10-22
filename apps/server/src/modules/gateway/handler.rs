@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use crate::app_state::AppState;
 use crate::modules::gateway::jsonrpc::{IdValue, InboundMessage, OutboundResponse, RpcError};
+use crate::modules::jev::BuiltinOutcome;
 use crate::platform::ApiError;
 use crate::platform::metrics::ToolCallOutcome;
 use tracing::Instrument as _;
@@ -95,11 +96,7 @@ fn bad_request(message: String) -> Response {
 }
 
 /// POST /mcp — all JSON-RPC traffic (global endpoint).
-pub async fn post_mcp(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: Bytes,
-) -> Response {
+pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
     // ---- 1) Origin validation (DNS-rebinding mitigation; 403 per spec).
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
     if origin.is_some_and(|origin| !origin_allowed(&state, origin)) {
@@ -486,34 +483,33 @@ async fn handle_tools_call(
     };
 
     // Resolve the namespaced tool strictly within the caller's own connections.
-    let (connection, upstream_tool) =
-        match state
-            .connections
-            .resolve_gateway_tool(caller.user_id, requested_name)
-            .await
-        {
-            Ok(Some(pair)) => (pair.0, pair.1),
-            Ok(None) => {
-                state.metrics.record_tool_call(ToolCallOutcome::Rejected);
-                state.metrics.record_tool_error(
-                    crate::platform::metrics::UNRESOLVED_NAMESPACE,
-                    "unknown_tool",
-                );
-                return DispatchResult::Error(RpcError::tool_execution(format!(
-                    "unknown tool: {requested_name}"
-                )));
-            }
-            Err(_) => {
-                state.metrics.record_tool_call(ToolCallOutcome::Rejected);
-                state.metrics.record_tool_error(
-                    crate::platform::metrics::UNRESOLVED_NAMESPACE,
-                    "resolution_failed",
-                );
-                return DispatchResult::Error(RpcError::internal_data(format!(
-                    "tool resolution failed: {requested_name}"
-                )));
-            }
-        };
+    let (connection, upstream_tool) = match state
+        .connections
+        .resolve_gateway_tool(caller.user_id, requested_name)
+        .await
+    {
+        Ok(Some(pair)) => (pair.0, pair.1),
+        Ok(None) => {
+            state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+            state.metrics.record_tool_error(
+                crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                "unknown_tool",
+            );
+            return DispatchResult::Error(RpcError::tool_execution(format!(
+                "unknown tool: {requested_name}"
+            )));
+        }
+        Err(_) => {
+            state.metrics.record_tool_call(ToolCallOutcome::Rejected);
+            state.metrics.record_tool_error(
+                crate::platform::metrics::UNRESOLVED_NAMESPACE,
+                "resolution_failed",
+            );
+            return DispatchResult::Error(RpcError::internal_data(format!(
+                "tool resolution failed: {requested_name}"
+            )));
+        }
+    };
 
     // Bounded telemetry namespace: the connection slug — never the raw tool
     // name, ids, or call arguments (PLAN §7/§15). Unbounded keys do not exist.
@@ -534,6 +530,24 @@ async fn handle_tools_call(
             ));
         }
     };
+
+    // Builtin tools execute inside this build: no MCP session, no outbound
+    // call to connection.server_url. The caller's own credential vault
+    // provides the provider API key.
+    if connection.transport_type == crate::modules::jev::TRANSPORT_BUILTIN {
+        return handle_builtin_call(
+            state,
+            caller,
+            id,
+            connection,
+            upstream_tool,
+            bearer,
+            arguments,
+            tool_namespace,
+            span,
+        )
+        .await;
+    }
 
     // Upstream acquisition is identity-bound to this gateway's connection id;
     // clients cannot steer requests to arbitrary upstreams (PLAN §5.4).
@@ -617,6 +631,102 @@ async fn handle_tools_call(
             DispatchResult::Error(RpcError::tool_execution(e.as_message()))
         }
     }
+}
+
+/// Executes a builtin jev tool for the caller. Failures follow the MCP
+/// in-band convention: the model receives isError=true tool output instead
+/// of a protocol error, which matches how external upstream tool errors are
+/// surfaced when the upstream server reports them in-band.
+#[allow(clippy::too_many_arguments)]
+async fn handle_builtin_call(
+    state: &AppState,
+    caller: &AuthedCaller,
+    id: Option<IdValue>,
+    connection: crate::modules::connections::domain::Connection,
+    tool_name: String,
+    api_key: Option<String>,
+    arguments: Option<serde_json::Map<String, Value>>,
+    tool_namespace: String,
+    span: tracing::Span,
+) -> DispatchResult {
+    let builtin_error = |error_kind: &'static str, message: String| {
+        state
+            .metrics
+            .record_tool_call_in(&tool_namespace, ToolCallOutcome::Error);
+        state.metrics.record_tool_error(&tool_namespace, error_kind);
+        span.record("outcome", "error");
+        span.record("error_kind", error_kind);
+        OutboundResponse::failure(id.clone(), RpcError::tool_execution(message))
+    };
+
+    let api_key = match api_key {
+        Some(key) => key,
+        None => {
+            return DispatchResult::Response(rpc_response(
+                builtin_error(
+                    "credentials_unavailable",
+                    "builtin server requires an API key credential (auth_type bearer)".into(),
+                ),
+                None,
+            ));
+        }
+    };
+
+    let started = std::time::Instant::now();
+    let outcome = state
+        .jev
+        .call(&api_key, &tool_name, arguments.as_ref())
+        .instrument(span.clone())
+        .await;
+    state
+        .metrics
+        .observe_tool_duration(&tool_namespace, started.elapsed().as_secs_f64());
+
+    let (ok, result_json) = match outcome {
+        BuiltinOutcome::Ok(output) => {
+            let text = serde_json::to_string_pretty(&output).unwrap_or_else(|_| "{}".into());
+            (
+                true,
+                serde_json::json!({
+                    "content": [{ "type": "text", "text": text }],
+                    "isError": false,
+                }),
+            )
+        }
+        BuiltinOutcome::Failed(message) => (
+            false,
+            serde_json::json!({
+                "content": [{ "type": "text", "text": message }],
+                "isError": true,
+            }),
+        ),
+    };
+
+    state.metrics.record_tool_call_in(
+        &tool_namespace,
+        if ok {
+            ToolCallOutcome::Success
+        } else {
+            ToolCallOutcome::Error
+        },
+    );
+    if !ok {
+        state.metrics.record_tool_error(&tool_namespace, "jev_call");
+    }
+    crate::modules::audit::record(
+        &state.pool,
+        Some(caller.user_id),
+        "gateway.tool_executed",
+        Some("connection"),
+        Some(connection.id),
+        serde_json::json!({ "tool": tool_name, "ok": ok, "via": caller.via }),
+    )
+    .await;
+    span.record("outcome", if ok { "success" } else { "error" });
+    DispatchResult::Response(rpc_response(
+        OutboundResponse::success(id, result_json),
+        None,
+    ))
 }
 
 impl RpcError {

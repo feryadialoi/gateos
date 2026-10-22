@@ -85,6 +85,7 @@ async fn main() {
 
     let gateway_credentials =
         Arc::new(gateos_server::modules::credentials::GatewayCredentialService::new(pool.clone()));
+    let jev = Arc::new(gateos_server::modules::jev::JevProvider::from_config(&cfg));
     let connections = Arc::new(
         gateos_server::modules::connections::application::ConnectionsService::new(
             pool.clone(),
@@ -92,6 +93,7 @@ async fn main() {
             ssrf_policy,
             encryption,
             cfg.browser_base_url.clone(),
+            jev.clone(),
         ),
     );
 
@@ -102,6 +104,7 @@ async fn main() {
         identity,
         gateway_credentials,
         connections,
+        jev,
         core: Arc::new(gateos_server::modules::gateway::GatewayCore::new()),
         auth_limiter: Arc::new(platform::ratelimit::RateLimiter::per_minute(30)),
     };

@@ -31,6 +31,11 @@ pub struct Config {
     pub session_ttl: Duration,
     /// Public base URL of the /mcp endpoint (what MCP clients configure).
     pub public_mcp_base_url: String,
+    /// TypeSafe System One endpoint used by the builtin jev tools
+    /// (builtin://jev connections call this instead of an MCP upstream).
+    pub typesafe_base_url: String,
+    /// Model alias sent with every builtin jev evaluation.
+    pub typesafe_model: String,
     pub allow_private_networks: bool,
     pub allowed_origins: Vec<String>,
     pub google: GoogleConfig,
@@ -83,9 +88,7 @@ impl Config {
             Some(v) => match Url::parse(&v) {
                 Ok(u) => u,
                 Err(e) => {
-                    errors.push(format!(
-                        "GATEOS_BROWSER_BASE_URL is not a valid URL: {e}"
-                    ));
+                    errors.push(format!("GATEOS_BROWSER_BASE_URL is not a valid URL: {e}"));
                     Url::parse("http://127.0.0.1:4300").expect("static url")
                 }
             },
@@ -98,6 +101,13 @@ impl Config {
 
         let public_mcp_base_url =
             env_var("PUBLIC_MCP_BASE_URL").unwrap_or_else(|| "http://127.0.0.1:8180".into());
+
+        let typesafe_base_url = env_var("TYPESAFE_BASE_URL")
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| crate::modules::jev::client::DEFAULT_BASE_URL.into());
+        let typesafe_model = env_var("TYPESAFE_MODEL")
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| crate::modules::jev::client::DEFAULT_MODEL.into());
 
         let allow_private_networks = env_var("ALLOW_PRIVATE_NETWORKS")
             .map(|v| v == "true" || v == "1")
@@ -133,8 +143,7 @@ impl Config {
                 errors.push("GATEOS_GOOGLE_CLIENT_ID is required in production".to_string());
             }
             if google.client_secret.is_none() {
-                errors
-                    .push("GATEOS_GOOGLE_CLIENT_SECRET is required in production".to_string());
+                errors.push("GATEOS_GOOGLE_CLIENT_SECRET is required in production".to_string());
             }
             if encryption.keys_b64.is_none() {
                 errors.push("GATEOS_ENCRYPTION_KEY is required in production".to_string());
@@ -152,6 +161,8 @@ impl Config {
             browser_base_url,
             session_ttl: Duration::from_secs(session_ttl),
             public_mcp_base_url,
+            typesafe_base_url,
+            typesafe_model,
             allow_private_networks,
             allowed_origins,
             google,
