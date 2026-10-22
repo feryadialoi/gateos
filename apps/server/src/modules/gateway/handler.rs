@@ -437,12 +437,19 @@ async fn handle_tools_list(
         Ok(tools) => tools
             .iter()
             .map(|tool| {
-                serde_json::json!({
+                // `title` is optional (MCP spec): absent upstream titles must
+                // be OMITTED, not serialized as null — strict clients (zod)
+                // reject null for an optional string and fail the whole
+                // tools/list.
+                let mut entry = serde_json::json!({
                     "name": tool.gateway_tool_name,
-                    "title": tool.title,
                     "description": tool.description,
                     "inputSchema": tool.input_schema,
-                })
+                });
+                if let Some(title) = &tool.title {
+                    entry["title"] = serde_json::json!(title);
+                }
+                entry
             })
             .collect(),
         Err(e) => {
