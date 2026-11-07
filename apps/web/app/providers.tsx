@@ -1,8 +1,9 @@
 "use client";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Toaster } from "sonner";
+import { followSystemTheme, useTheme } from "@/lib/theme";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -25,25 +26,11 @@ const queryClient = new QueryClient({
   },
 });
 
-type Theme = "dark" | "light";
-
-export type { Theme };
-
-/** Keeps the persisted theme in sync with the rest of the UI (toasts). */
+/** Follows system theme changes and keeps toasts in sync with the page theme. */
 function ThemeSync() {
-  // Dark is the default; the inline script in layout already applied any
-  // saved light preference to <html> before this mounted.
-  const [theme, setTheme] = useState<Theme>("dark");
+  const theme = useTheme();
 
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<Theme>).detail;
-      if (detail !== "dark" && detail !== "light") return;
-      setTheme(detail);
-    };
-    window.addEventListener("gateos:theme", handler);
-    return () => window.removeEventListener("gateos:theme", handler);
-  }, []);
+  useEffect(() => followSystemTheme(), []);
 
   return <Toaster theme={theme} position="bottom-right" />;
 }

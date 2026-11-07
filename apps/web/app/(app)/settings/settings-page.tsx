@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { errorMessage, formatDateTime } from "@/lib/format";
 import { useMe } from "@/lib/queries";
+import { saveTheme, useTheme } from "@/lib/theme";
 import { api } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -145,31 +146,20 @@ function SessionsCard({ userEmail }: { userEmail?: string }) {
 }
 
 function ThemeCard() {
-  const [theme, setTheme] = useState<"dark" | "light">(
-    () => (typeof window !== "undefined" && localStorage.theme === "light" ? "light" : "dark"),
-  );
-
-  function pick(next: "dark" | "light") {
-    setTheme(next);
-    document.documentElement.classList.toggle("dark", next === "dark");
-    localStorage.setItem("theme", next);
-    window.dispatchEvent(
-      new CustomEvent("gateos:theme", { detail: next }),
-    );
-  }
+  const theme = useTheme();
 
   return (
     <Card>
       <CardHeader>
         <CardTitle>Theme</CardTitle>
-        <CardDescription>Dark is the default; light follows here.</CardDescription>
+        <CardDescription>Follows your system until you pick one here.</CardDescription>
       </CardHeader>
       <CardContent className="flex gap-2 pb-5">
         {(["dark", "light"] as const).map((value) => (
           <button
             key={value}
             type="button"
-            onClick={() => pick(value)}
+            onClick={() => saveTheme(value)}
             aria-pressed={theme === value}
             className={`flex items-center gap-2 rounded-md border px-3.5 py-2 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               theme === value
