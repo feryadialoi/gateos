@@ -315,7 +315,7 @@ pub async fn cli_authorize_page(
         return cli_html(
             axum::http::StatusCode::BAD_REQUEST,
             "Invalid TUI login request",
-            "<p>This link is malformed. Run <code>gateos-tui login</code> again.</p>",
+            "<p>This link is malformed. Run <code>gateos login</code> again.</p>",
         );
     };
 
@@ -340,13 +340,13 @@ pub async fn cli_authorize_page(
 
     let body = format!(
         r#"<p>Signed in as <strong>{email}</strong>.</p>
-<p>A GateOS TUI on this computer (listening on port {port}) is asking to sign in to your account.
-Only approve if you just ran <code>gateos-tui login</code>.</p>
+<p>The GateOS CLI on this computer (listening on port {port}) is asking to sign in to your account.
+Only approve if you just ran <code>gateos login</code> or <code>gateos tui</code>.</p>
 <form method="post" action="/auth/cli/authorize">
   <input type="hidden" name="port" value="{port}">
   <input type="hidden" name="code_challenge" value="{challenge}">
   <input type="hidden" name="state" value="{st}">
-  <button type="submit">Authorize TUI</button>
+  <button type="submit">Authorize CLI</button>
   <a href="/dashboard">Cancel</a>
 </form>"#,
         email = html_escape(&user.email),
@@ -354,7 +354,7 @@ Only approve if you just ran <code>gateos-tui login</code>.</p>
         challenge = req.code_challenge,
         st = req.state,
     );
-    cli_html(axum::http::StatusCode::OK, "Authorize GateOS TUI", &body)
+    cli_html(axum::http::StatusCode::OK, "Authorize GateOS CLI", &body)
 }
 
 /// POST /auth/cli/authorize: the confirm form. The SameSite=Lax session cookie

@@ -23,7 +23,7 @@ test:          ## backend tests
 	cd apps/server && cargo test
 
 tui:           ## run the terminal UI (signs in through the browser first if needed)
-	cd apps/tui && cargo run --release
+	cd apps/cli && cargo run --release -- tui
 
 check-web:     ## frontend checks
 	cd apps/web && npm run typecheck && npm run lint && npm run build

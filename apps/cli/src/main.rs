@@ -1,10 +1,10 @@
-//! GateOS terminal UI.
+//! GateOS command-line client.
 //!
 //! ```text
-//! gateos-tui            open the TUI (signs in first if needed)
-//! gateos-tui login      sign in through the browser (ADR-0008)
-//! gateos-tui logout     revoke this session and forget the token
-//! gateos-tui whoami     show the signed-in account
+//! gateos tui        open the terminal UI (signs in first if needed)
+//! gateos login      sign in through the browser (ADR-0008)
+//! gateos logout     revoke this session and forget the token
+//! gateos whoami     show the signed-in account
 //! ```
 
 mod api;
@@ -20,7 +20,7 @@ use tokio::sync::mpsc;
 use app::{App, Msg};
 
 #[derive(Parser)]
-#[command(name = "gateos-tui", version, about = "Terminal UI for GateOS")]
+#[command(name = "gateos", version, about = "GateOS command-line client")]
 struct Cli {
     /// GateOS web URL (the origin you sign in at in the browser).
     #[arg(
@@ -32,11 +32,13 @@ struct Cli {
     server: url::Url,
 
     #[command(subcommand)]
-    command: Option<Command>,
+    command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open the terminal UI (signs in through the browser first if needed).
+    Tui,
     /// Sign in through the browser and store the session in the OS keychain.
     Login,
     /// Revoke this session on the server and remove it from the keychain.
@@ -51,10 +53,10 @@ async fn main() -> Result<()> {
     let server = origin(&cli.server)?;
 
     match cli.command {
-        Some(Command::Login) => {
+        Command::Login => {
             login(&server).await?;
         }
-        Some(Command::Logout) => {
+        Command::Logout => {
             if let Some(token) = auth::load_token(&server)? {
                 // Best effort: the token is forgotten locally either way.
                 if let Err(e) = api::Client::new(server.clone(), token).logout().await {
@@ -64,13 +66,12 @@ async fn main() -> Result<()> {
             auth::delete_token(&server)?;
             println!("Signed out of {server}");
         }
-        Some(Command::Whoami) => {
-            let token =
-                auth::load_token(&server)?.context("not signed in: run `gateos-tui login`")?;
+        Command::Whoami => {
+            let token = auth::load_token(&server)?.context("not signed in: run `gateos login`")?;
             let me = api::Client::new(server.clone(), token).me().await?;
             println!("{} <{}> on {server}", me.display_name, me.email);
         }
-        None => {
+        Command::Tui => {
             let token = match auth::load_token(&server)? {
                 Some(token) => token,
                 None => login(&server).await?,

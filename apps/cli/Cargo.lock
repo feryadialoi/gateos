@@ -621,7 +621,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gateos-tui"
+name = "gateos-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",

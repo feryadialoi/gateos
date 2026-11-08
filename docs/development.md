@@ -63,17 +63,18 @@ npx openapi-typescript ../../docs/contracts/openapi.yaml -o lib/api/openapi.d.ts
 
 (Run this after any contract change; the contract is the single source shared by both agents.)
 
-## Terminal UI
+## CLI and terminal UI
 
 ```bash
-cd apps/tui
+cd apps/cli
 cargo run -- login     # opens the browser at /auth/cli/authorize, waits on 127.0.0.1:<random port>
-cargo run              # the TUI; `whoami` and `logout` are also available
-cargo run -- --server https://gateos.example.com
+cargo run -- tui       # the terminal UI; `whoami` and `logout` are also available
+cargo run -- --server https://gateos.example.com tui
+cargo install --path . # installs `gateos` into ~/.cargo/bin
 ```
 
-The TUI talks only to the management API with `Authorization: Bearer <session token>`
-(ADR-0008). The token lives in the OS keychain under service `gateos-tui`, account =
+The `gateos` client talks only to the management API with `Authorization: Bearer <session token>`
+(ADR-0008). The token lives in the OS keychain under service `gateos`, account =
 server origin. On macOS every rebuild changes the binary's signature, so the first run
 after a rebuild shows a keychain prompt; choose "Always Allow" or run `login` again.
 

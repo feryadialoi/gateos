@@ -16,7 +16,7 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
 
 - `apps/server` — Rust backend (Axum, SQLx, PostgreSQL)
 - `apps/web` — Next.js frontend
-- `apps/tui`: terminal UI (ratatui) over the management API
+- `apps/cli`: `gateos` client with a terminal UI (ratatui) over the management API
 - `docs/` — architecture, ADRs, OpenAPI contract, deployment and development guides
 - `e2e/` — Playwright end-to-end suite
 
@@ -37,9 +37,9 @@ Production deployment: `docs/deployment.md`.
 ## Terminal UI
 
 ```bash
-make tui                                   # or: cd apps/tui && cargo run --release
-gateos-tui login                           # browser sign-in, token kept in the OS keychain
-gateos-tui                                 # dashboard, connections, explorer, gateway, activity
+cd apps/cli && cargo install --path .     # installs the `gateos` binary
+gateos login                               # browser sign-in, token kept in the OS keychain
+gateos tui                                 # dashboard, connections, explorer, gateway, activity
 ```
 
 `--server` / `GATEOS_URL` picks the web origin (default `http://127.0.0.1:4300`).
@@ -67,7 +67,7 @@ Tools are namespaced per connection (`{connection-slug}__{tool}`).
 ```bash
 cd apps/server && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
 cd apps/web && npm run typecheck && npm run lint && npm run build
-cd apps/tui && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+cd apps/cli && cargo fmt --check && cargo clippy --all-targets -- -D warnings
 cd e2e && npx playwright test
 ```
 

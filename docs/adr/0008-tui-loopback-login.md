@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-GateOS gains a terminal UI (`apps/tui`) that manages connections, tools, gateway
+GateOS gains a command-line client, `gateos` (`apps/cli`), whose terminal UI manages connections, tools, gateway
 credentials and activity through the existing management API. That API only
 accepted the `go_session` HttpOnly cookie, which only a browser can obtain through
 Google OIDC (ADR-0002). A terminal process needs its own way to get a session.
@@ -31,7 +31,7 @@ Google OIDC (ADR-0002). A terminal process needs its own way to get a session.
 - The `AuthUser` extractor accepts the session token from the cookie or from
   `Authorization: Bearer`. Both resolve against `browser_sessions` only, so a
   gateway credential never authenticates the management API.
-- The TUI stores the token in the OS keychain (service `gateos-tui`, account =
+- The TUI stores the token in the OS keychain (service `gateos`, account =
   server origin).
 
 ## Security notes
@@ -49,7 +49,7 @@ Google OIDC (ADR-0002). A terminal process needs its own way to get a session.
 - TUI sessions appear as regular sessions: `POST /auth/logout` with the Bearer
   token revokes one, and "sign out everywhere" revokes them all.
 - Session lifetime equals `GATEOS_SESSION_TTL_SECS`. After expiry the TUI reports
-  the expired session and `gateos-tui login` signs in again.
+  the expired session and `gateos login` signs in again.
 
 ## Validation
 - `apps/server/tests/cli_login.rs`: full flow (signed-out redirect, confirmation

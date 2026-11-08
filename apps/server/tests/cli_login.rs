@@ -107,7 +107,7 @@ async fn exchange(state: &gateos_server::app_state::AppState, code: &str, verifi
         "/auth/cli/token",
         &[
             ("content-type", "application/json"),
-            ("user-agent", "gateos-tui/test"),
+            ("user-agent", "gateos/test"),
         ],
         &serde_json::json!({ "code": code, "code_verifier": verifier }).to_string(),
     )
@@ -143,7 +143,7 @@ async fn cli_login_full_flow() {
     // Signed in: confirmation page, values echoed into the form.
     let reply = run(&state, "GET", &query, &[("cookie", &cookie)], "").await;
     assert_eq!(reply.status, StatusCode::OK);
-    assert!(reply.body.contains("Authorize TUI"));
+    assert!(reply.body.contains("Authorize CLI"));
     assert!(reply.body.contains(&challenge));
 
     // Approve → code; exchange with the right verifier → session token.

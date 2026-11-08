@@ -12,7 +12,7 @@ use rand::RngCore;
 use sha2::Digest;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const KEYRING_SERVICE: &str = "gateos-tui";
+const KEYRING_SERVICE: &str = "gateos";
 const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 fn entry(server: &url::Url) -> Result<keyring::Entry> {
@@ -132,7 +132,7 @@ async fn wait_for_code(listener: &tokio::net::TcpListener, expected_state: &str)
             let _ = respond(
                 &mut socket,
                 "400 Bad Request",
-                "Login state mismatch. Run `gateos-tui login` again.",
+                "Login state mismatch. Run `gateos login` again.",
             )
             .await;
             continue;
@@ -144,7 +144,7 @@ async fn wait_for_code(listener: &tokio::net::TcpListener, expected_state: &str)
         let _ = respond(
             &mut socket,
             "200 OK",
-            "GateOS TUI is signed in. You can close this tab and return to the terminal.",
+            "GateOS CLI is signed in. You can close this tab and return to the terminal.",
         )
         .await;
         return Ok(code);
@@ -157,7 +157,7 @@ async fn respond(
     message: &str,
 ) -> std::io::Result<()> {
     let body = format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>GateOS TUI</title>\
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>GateOS CLI</title>\
          <style>:root{{color-scheme:light dark}}body{{font-family:system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem}}</style>\
          </head><body><p>{message}</p></body></html>"
     );

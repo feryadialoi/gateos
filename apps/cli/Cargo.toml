@@ -1,13 +1,13 @@
 [package]
-name = "gateos-tui"
+name = "gateos-cli"
 version = "0.1.0"
 edition = "2024"
-description = "GateOS terminal UI: manage MCP connections, tools, gateway credentials and activity"
+description = "GateOS command-line client: terminal UI for MCP connections, tools, gateway credentials and activity"
 license = "UNLICENSED"
 publish = false
 
 [[bin]]
-name = "gateos-tui"
+name = "gateos"
 path = "src/main.rs"
 
 [dependencies]

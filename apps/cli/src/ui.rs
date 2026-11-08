@@ -74,7 +74,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
         None => Line::from(Span::raw(busy).fg(ACCENT)),
     };
     let status = if app.session_lost {
-        Line::from("  Session expired or revoked. Quit with q and run `gateos-tui login`.").fg(BAD)
+        Line::from("  Session expired or revoked. Quit with q and run `gateos login`.").fg(BAD)
     } else {
         status
     };

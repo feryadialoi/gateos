@@ -16,7 +16,7 @@ pub enum ApiError {
 impl std::fmt::Display for ApiError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Unauthorized => write!(f, "session expired or revoked: run `gateos-tui login`"),
+            Self::Unauthorized => write!(f, "session expired or revoked: run `gateos login`"),
             Self::Http { status, message } => write!(f, "HTTP {status}: {message}"),
             Self::Network(e) => write!(f, "network error: {e}"),
         }
@@ -311,7 +311,7 @@ impl Client {
 
 pub fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
-        .user_agent(concat!("gateos-tui/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("gateos/", env!("CARGO_PKG_VERSION")))
         // Connection tests and refreshes dial upstreams; give them room.
         .timeout(std::time::Duration::from_secs(60))
         .build()
