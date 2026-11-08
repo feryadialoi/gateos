@@ -203,11 +203,120 @@ impl IdentityService {
         repo::revoke_all_sessions(&self.pool, user_id).await
     }
 
+    /// Issues a single-use CLI login code for an already signed-in user, bound
+    /// to the TUI's PKCE challenge. Returns the raw code (only its hash is stored).
+    pub async fn issue_cli_code(
+        &self,
+        user_id: Uuid,
+        code_challenge: &str,
+    ) -> Result<String, IdentityError> {
+        let code = crate::platform::crypto::generate_token("");
+        let code_hash = crate::platform::crypto::hash_token(&code);
+        repo::save_cli_code(
+            &self.pool,
+            &code_hash,
+            user_id,
+            code_challenge,
+            CLI_CODE_TTL,
+        )
+        .await?;
+        crate::modules::audit::record(
+            &self.pool,
+            Some(user_id),
+            "cli.login_approved",
+            Some("user"),
+            Some(user_id),
+            serde_json::json!({}),
+        )
+        .await;
+        Ok(code)
+    }
+
+    /// Exchanges a CLI login code + PKCE verifier for a session token. The
+    /// session is an ordinary `browser_sessions` row, so logout, expiry and
+    /// "sign out everywhere" apply to it unchanged.
+    pub async fn exchange_cli_code(
+        &self,
+        code: &str,
+        code_verifier: &str,
+        user_agent: Option<&str>,
+    ) -> Result<CliLogin, IdentityError> {
+        if !is_pkce_verifier(code_verifier) {
+            return Err(IdentityError::InvalidFlow);
+        }
+        let code_hash = crate::platform::crypto::hash_token(code);
+        let (user_id, challenge) = repo::take_cli_code(&self.pool, &code_hash)
+            .await?
+            .ok_or(IdentityError::InvalidFlow)?;
+        if pkce_s256(code_verifier) != challenge {
+            tracing::warn!("cli login pkce mismatch");
+            return Err(IdentityError::InvalidFlow);
+        }
+
+        let session_token = crate::platform::crypto::generate_token("");
+        let token_hash = crate::platform::crypto::hash_token(&session_token);
+        repo::create_session(
+            &self.pool,
+            user_id,
+            &token_hash,
+            user_agent,
+            self.session_ttl,
+        )
+        .await?;
+
+        crate::modules::audit::record(
+            &self.pool,
+            Some(user_id),
+            "user.signed_in",
+            Some("user"),
+            Some(user_id),
+            serde_json::json!({ "provider": "cli" }),
+        )
+        .await;
+
+        Ok(CliLogin {
+            session_token,
+            expires_at: time::OffsetDateTime::now_utc() + self.session_ttl,
+        })
+    }
+
     pub fn failure_redirect(&self, code: &str) -> url::Url {
         let mut url = self.browser_base_url.join("/login").expect("static path");
         url.set_query(Some(&format!("error={code}")));
         url
     }
+}
+
+/// Lifetime of a CLI login code between browser approval and TUI exchange.
+pub const CLI_CODE_TTL: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Result of a CLI code exchange.
+pub struct CliLogin {
+    /// Raw session token; the TUI sends it as `Authorization: Bearer`.
+    pub session_token: String,
+    pub expires_at: time::OffsetDateTime,
+}
+
+/// RFC 7636 S256 challenge: base64url (no padding) of SHA-256(verifier).
+pub fn pkce_s256(verifier: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .encode(sha2::Sha256::digest(verifier.as_bytes()))
+}
+
+/// RFC 7636 verifier: 43..=128 chars of `[A-Za-z0-9-._~]`.
+pub fn is_pkce_verifier(s: &str) -> bool {
+    (43..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~'))
+}
+
+/// An S256 challenge is always exactly 43 base64url chars.
+pub fn is_pkce_challenge(s: &str) -> bool {
+    s.len() == 43
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 fn sha256_hex(input: &str) -> String {

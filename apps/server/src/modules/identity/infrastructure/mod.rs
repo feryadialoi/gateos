@@ -198,3 +198,47 @@ pub async fn take_flow_state(
     .await?;
     Ok(row)
 }
+
+// ---------------------------------------------------------------------------
+// CLI loopback login codes (single-use, short TTL, PKCE-bound)
+// ---------------------------------------------------------------------------
+
+pub async fn save_cli_code(
+    pool: &sqlx::PgPool,
+    code_hash: &str,
+    user_id: Uuid,
+    code_challenge: &str,
+    ttl: std::time::Duration,
+) -> Result<(), IdentityError> {
+    let expires_at = OffsetDateTime::now_utc() + ttl;
+    // Opportunistic cleanup keeps the table bounded without a background job.
+    sqlx::query("DELETE FROM cli_login_codes WHERE expires_at <= now()")
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO cli_login_codes (code_hash, user_id, code_challenge, expires_at) \
+         VALUES ($1, $2, $3, $4)",
+    )
+    .bind(code_hash)
+    .bind(user_id)
+    .bind(code_challenge)
+    .bind(expires_at)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Deletes and returns a live code (single-use): `(user_id, code_challenge)`.
+pub async fn take_cli_code(
+    pool: &sqlx::PgPool,
+    code_hash: &str,
+) -> Result<Option<(Uuid, String)>, IdentityError> {
+    let row: Option<(Uuid, String)> = sqlx::query_as(
+        "DELETE FROM cli_login_codes WHERE code_hash = $1 AND expires_at > now() \
+         RETURNING user_id, code_challenge",
+    )
+    .bind(code_hash)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row)
+}

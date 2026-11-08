@@ -38,6 +38,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/cli/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * TUI loopback login, browser step (ADR-0008)
+         * @description Signed out: redirects through Google sign-in and back. Signed in: renders an HTML confirmation page whose form POSTs to this same path.
+         */
+        get: operations["cliAuthorizePage"];
+        put?: never;
+        /** Approve the TUI login; redirects to the TUI's loopback listener */
+        post: operations["cliAuthorizeApprove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/cli/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange a one-time TUI login code + PKCE verifier for a session token */
+        post: operations["cliToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -47,7 +85,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revoke the current browser session */
+        /** Revoke the current session (cookie or Bearer session token) */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -712,6 +750,105 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    cliAuthorizePage: {
+        parameters: {
+            query: {
+                port: number;
+                /** @description PKCE S256 challenge (43 base64url chars) */
+                code_challenge: string;
+                state: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description HTML confirmation page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Redirect to /auth/google/login with this page as `next` */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed parameters (HTML page) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cliAuthorizeApprove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    port: number;
+                    code_challenge: string;
+                    state: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect to http://127.0.0.1:{port}/callback?code=...&state=... */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    cliToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    code: string;
+                    code_verifier: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Session token, returned once (Cache-Control no-store) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Send as Authorization: Bearer on the management API */
+                        session_token: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["RateLimited"];
         };
     };
     logout: {

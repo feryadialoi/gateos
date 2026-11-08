@@ -4,7 +4,9 @@ info:
   version: 0.1.0
   description: >
     Management API for the GateOS MCP gateway. Authenticated with an HttpOnly
-    session cookie issued by the Google OIDC flow. The MCP protocol endpoint /mcp
+    session cookie issued by the Google OIDC flow, or with the same kind of
+    session token sent as `Authorization: Bearer` by the terminal UI (obtained
+    through the /auth/cli loopback login, ADR-0008). The MCP protocol endpoint /mcp
     is described separately (Bearer gateway credentials, MCP JSON-RPC).
 servers:
   - url: http://127.0.0.1:8180
@@ -35,10 +37,73 @@ paths:
         - { name: error, in: query, required: false, schema: { type: string } }
       responses:
         "302": { description: Redirect to the web app on success or failure }
+  /auth/cli/authorize:
+    get:
+      tags: [auth]
+      summary: TUI loopback login, browser step (ADR-0008)
+      description: >
+        Signed out: redirects through Google sign-in and back. Signed in: renders
+        an HTML confirmation page whose form POSTs to this same path.
+      operationId: cliAuthorizePage
+      parameters:
+        - { name: port, in: query, required: true, schema: { type: integer, minimum: 1024, maximum: 65535 } }
+        - { name: code_challenge, in: query, required: true, description: "PKCE S256 challenge (43 base64url chars)", schema: { type: string, minLength: 43, maxLength: 43 } }
+        - { name: state, in: query, required: true, schema: { type: string, minLength: 16, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" } }
+      responses:
+        "200": { description: HTML confirmation page }
+        "303": { description: Redirect to /auth/google/login with this page as `next` }
+        "400": { description: Malformed parameters (HTML page) }
+    post:
+      tags: [auth]
+      summary: Approve the TUI login; redirects to the TUI's loopback listener
+      operationId: cliAuthorizeApprove
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [port, code_challenge, state]
+              properties:
+                port: { type: integer, minimum: 1024, maximum: 65535 }
+                code_challenge: { type: string }
+                state: { type: string }
+      responses:
+        "303": { description: "Redirect to http://127.0.0.1:{port}/callback?code=...&state=..." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /auth/cli/token:
+    post:
+      tags: [auth]
+      summary: Exchange a one-time TUI login code + PKCE verifier for a session token
+      operationId: cliToken
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, code_verifier]
+              properties:
+                code: { type: string }
+                code_verifier: { type: string, minLength: 43, maxLength: 128 }
+      responses:
+        "200":
+          description: Session token, returned once (Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [session_token, expires_at]
+                properties:
+                  session_token: { type: string, description: "Send as Authorization: Bearer on the management API" }
+                  expires_at: { type: string, format: date-time }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /auth/logout:
     post:
       tags: [auth]
-      summary: Revoke the current browser session
+      summary: Revoke the current session (cookie or Bearer session token)
       operationId: logout
       responses:
         "204": { description: Session revoked, cookie cleared }

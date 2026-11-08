@@ -15,7 +15,8 @@ use crate::platform::ApiError;
 pub const SESSION_COOKIE: &str = "go_session";
 pub const FLOW_COOKIE: &str = "go_oauth";
 
-/// Extractor resolving the authenticated principal from the session cookie.
+/// Extractor resolving the authenticated principal from the session cookie
+/// (browser) or an `Authorization: Bearer` session token (TUI, see ADR-0008).
 /// Any protected route simply adds `user: AuthUser` to its arguments.
 #[derive(Debug, Clone)]
 pub struct AuthUser {
@@ -30,13 +31,7 @@ impl FromRequestParts<AppState> for AuthUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let cookie = parts
-            .headers
-            .get(axum::http::header::COOKIE)
-            .and_then(|v| v.to_str().ok())
-            .and_then(find_session_cookie);
-
-        let token = match cookie {
+        let token = match session_token_from_headers(&parts.headers) {
             Some(t) => t,
             None => return Err(ApiError::unauthorized()),
         };
@@ -50,6 +45,25 @@ impl FromRequestParts<AppState> for AuthUser {
             None => Err(ApiError::unauthorized()),
         }
     }
+}
+
+/// The raw session token of a request: the `go_session` cookie first, then an
+/// `Authorization: Bearer` header. Both resolve against `browser_sessions`;
+/// a gateway credential (`go_...`) never matches there.
+fn session_token_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(find_session_cookie)
+        .or_else(|| {
+            headers
+                .get(axum::http::header::AUTHORIZATION)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|t| !t.is_empty())
+                .map(str::to_string)
+        })
 }
 
 fn find_session_cookie(header_value: &str) -> Option<String> {
@@ -177,11 +191,7 @@ pub async fn logout(
     user: AuthUser,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, ApiError> {
-    let token = headers
-        .get(axum::http::header::COOKIE)
-        .and_then(|v| v.to_str().ok())
-        .and_then(find_session_cookie)
-        .unwrap_or_default();
+    let token = session_token_from_headers(&headers).unwrap_or_default();
 
     state.identity.logout(&token, user.user_id).await?;
 
@@ -226,6 +236,11 @@ pub fn routes() -> axum::Router<AppState> {
             "/api/v1/me/sessions",
             axum::routing::delete(revoke_all_sessions),
         )
+        .route(
+            "/auth/cli/authorize",
+            axum::routing::get(cli_authorize_page).post(cli_authorize_approve),
+        )
+        .route("/auth/cli/token", axum::routing::post(cli_token))
 }
 
 fn append_cookie(response: &mut Response, cookie: Cookie<'static>) {
@@ -247,4 +262,199 @@ fn find_flow_cookie(header_value: &str) -> Option<String> {
         }
     }
     None
+}
+
+// ---------------------------------------------------------------------------
+// CLI (TUI) loopback login (ADR-0008)
+// ---------------------------------------------------------------------------
+
+/// Parameters the TUI puts on the authorize URL and the confirm form echoes.
+#[derive(Deserialize)]
+pub struct CliAuthorizeParams {
+    port: Option<u16>,
+    code_challenge: Option<String>,
+    state: Option<String>,
+}
+
+/// Validated form of [`CliAuthorizeParams`].
+struct CliRequest {
+    port: u16,
+    code_challenge: String,
+    state: String,
+}
+
+impl CliAuthorizeParams {
+    fn validate(self) -> Option<CliRequest> {
+        use crate::modules::identity::application::is_pkce_challenge;
+        let port = self.port.filter(|p| *p >= 1024)?;
+        let code_challenge = self.code_challenge.filter(|c| is_pkce_challenge(c))?;
+        let state = self.state.filter(|s| is_cli_state(s))?;
+        Some(CliRequest {
+            port,
+            code_challenge,
+            state,
+        })
+    }
+}
+
+/// 16..=128 chars of `[A-Za-z0-9_-]`; safe to echo into HTML attributes and URLs.
+fn is_cli_state(s: &str) -> bool {
+    (16..=128).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+/// GET /auth/cli/authorize: signed out: bounce through Google sign-in and come
+/// back here; signed in: render the confirmation page.
+pub async fn cli_authorize_page(
+    State(state): State<AppState>,
+    Query(params): Query<CliAuthorizeParams>,
+    headers: axum::http::HeaderMap,
+) -> Response {
+    let Some(req) = params.validate() else {
+        return cli_html(
+            axum::http::StatusCode::BAD_REQUEST,
+            "Invalid TUI login request",
+            "<p>This link is malformed. Run <code>gateos-tui login</code> again.</p>",
+        );
+    };
+
+    let user = match session_token_from_headers(&headers) {
+        Some(token) => match state.identity.current_user(&token).await {
+            Ok(user) => user,
+            Err(e) => return ApiError::from(e).into_response(),
+        },
+        None => None,
+    };
+
+    let Some(user) = user else {
+        let back = format!(
+            "/auth/cli/authorize?port={}&code_challenge={}&state={}",
+            req.port, req.code_challenge, req.state
+        );
+        let mut login = url::Url::parse("http://placeholder/auth/google/login").expect("static");
+        login.query_pairs_mut().append_pair("next", &back);
+        let target = format!("{}?{}", login.path(), login.query().unwrap_or_default());
+        return Redirect::to(&target).into_response();
+    };
+
+    let body = format!(
+        r#"<p>Signed in as <strong>{email}</strong>.</p>
+<p>A GateOS TUI on this computer (listening on port {port}) is asking to sign in to your account.
+Only approve if you just ran <code>gateos-tui login</code>.</p>
+<form method="post" action="/auth/cli/authorize">
+  <input type="hidden" name="port" value="{port}">
+  <input type="hidden" name="code_challenge" value="{challenge}">
+  <input type="hidden" name="state" value="{st}">
+  <button type="submit">Authorize TUI</button>
+  <a href="/dashboard">Cancel</a>
+</form>"#,
+        email = html_escape(&user.email),
+        port = req.port,
+        challenge = req.code_challenge,
+        st = req.state,
+    );
+    cli_html(axum::http::StatusCode::OK, "Authorize GateOS TUI", &body)
+}
+
+/// POST /auth/cli/authorize: the confirm form. The SameSite=Lax session cookie
+/// is not sent on cross-site POSTs, so a forged form cannot approve.
+pub async fn cli_authorize_approve(
+    State(state): State<AppState>,
+    user: AuthUser,
+    axum::Form(params): axum::Form<CliAuthorizeParams>,
+) -> Result<Response, ApiError> {
+    let req = params
+        .validate()
+        .ok_or_else(|| ApiError::validation("invalid TUI login request"))?;
+    let code = state
+        .identity
+        .issue_cli_code(user.user_id, &req.code_challenge)
+        .await?;
+
+    // Loopback only: the redirect host is fixed, the caller picks just the port.
+    let mut target =
+        url::Url::parse(&format!("http://127.0.0.1:{}/callback", req.port)).expect("loopback url");
+    target
+        .query_pairs_mut()
+        .append_pair("code", &code)
+        .append_pair("state", &req.state);
+    Ok(Redirect::to(target.as_str()).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct CliTokenRequest {
+    code: String,
+    code_verifier: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct CliTokenResponse {
+    session_token: String,
+    #[serde(serialize_with = "crate::platform::serde_time::rfc3339")]
+    expires_at: time::OffsetDateTime,
+}
+
+/// POST /auth/cli/token: exchanges the one-time code + PKCE verifier for a
+/// session token (returned once; the TUI stores it in the OS keychain).
+pub async fn cli_token(
+    State(state): State<AppState>,
+    peer: PeerIp,
+    headers: axum::http::HeaderMap,
+    Json(body): Json<CliTokenRequest>,
+) -> Result<Response, ApiError> {
+    if !state.auth_limiter.check(&peer.0.to_string()) {
+        return Err(ApiError::rate_limited());
+    }
+    let user_agent = headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|v| v.to_str().ok());
+    let login = state
+        .identity
+        .exchange_cli_code(&body.code, &body.code_verifier, user_agent)
+        .await?;
+    let mut response = Json(CliTokenResponse {
+        session_token: login.session_token,
+        expires_at: login.expires_at,
+    })
+    .into_response();
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    Ok(response)
+}
+
+fn cli_html(status: axum::http::StatusCode, title: &str, body: &str) -> Response {
+    let page = format!(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ font-family: system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; }}
+  button {{ font: inherit; padding: .5rem 1rem; border-radius: .375rem; border: 0; background: #2563eb; color: #fff; cursor: pointer; }}
+  a {{ margin-left: 1rem; }}
+  code {{ font-size: .9em; }}
+</style></head>
+<body><h1>{title}</h1>{body}</body></html>"#
+    );
+    (
+        status,
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CACHE_CONTROL, "no-store"),
+        ],
+        page,
+    )
+        .into_response()
+}
+
+fn html_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }

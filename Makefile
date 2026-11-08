@@ -1,4 +1,4 @@
-.PHONY: dev db up down fmt lint test backend frontend migrate help
+.PHONY: dev db up down fmt lint test backend frontend tui migrate help
 
 # Local development shortcuts
 up:            ## start postgres
@@ -21,6 +21,9 @@ lint:          ## backend lint
 
 test:          ## backend tests
 	cd apps/server && cargo test
+
+tui:           ## run the terminal UI (signs in through the browser first if needed)
+	cd apps/tui && cargo run --release
 
 check-web:     ## frontend checks
 	cd apps/web && npm run typecheck && npm run lint && npm run build

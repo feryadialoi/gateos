@@ -63,6 +63,20 @@ npx openapi-typescript ../../docs/contracts/openapi.yaml -o lib/api/openapi.d.ts
 
 (Run this after any contract change; the contract is the single source shared by both agents.)
 
+## Terminal UI
+
+```bash
+cd apps/tui
+cargo run -- login     # opens the browser at /auth/cli/authorize, waits on 127.0.0.1:<random port>
+cargo run              # the TUI; `whoami` and `logout` are also available
+cargo run -- --server https://gateos.example.com
+```
+
+The TUI talks only to the management API with `Authorization: Bearer <session token>`
+(ADR-0008). The token lives in the OS keychain under service `gateos-tui`, account =
+server origin. On macOS every rebuild changes the binary's signature, so the first run
+after a rebuild shows a keychain prompt; choose "Always Allow" or run `login` again.
+
 ## End-to-end tests
 
 The Playwright suite runs against an already-running stack (web :4300, server
@@ -91,7 +105,7 @@ curl -s -X POST localhost:8180/mcp \
 ## Module map (backend)
 
 - `src/platform/` — config, db, api_error, crypto (AES-GCM + tokens), ssrf, metrics, ratelimit, telemetry
-- `src/modules/identity/` — Google OIDC, users, browser sessions (domain/application/infrastructure/interfaces)
+- `src/modules/identity/`: Google OIDC, users, browser sessions, TUI loopback login (ADR-0008) (domain/application/infrastructure/interfaces)
 - `src/modules/connections/` — connection CRUD + upstream rmcp client (`infrastructure/mcp_client.rs`)
 - `src/modules/credentials/` — provider-credential encryption + gateway credentials
 - `src/modules/catalog/` — capability snapshots, aggregated/live tool views
