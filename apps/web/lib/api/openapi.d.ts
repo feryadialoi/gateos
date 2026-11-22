@@ -127,6 +127,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/gateway-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The caller's gateway settings (tool exposure mode, ADR-0009) */
+        get: operations["getGatewaySettings"];
+        /**
+         * Update the caller's gateway settings
+         * @description tool_exposure=full lists every tool on /mcp tools/list. tool_exposure=search lists only gateos__search_tools and gateos__call_tool, so a large catalog does not fill the agent's context window.
+         */
+        put: operations["updateGatewaySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/oauth/register": {
         parameters: {
             query?: never;
@@ -606,6 +627,13 @@ export interface components {
             /** Format: date-time */
             captured_at: string;
         };
+        GatewaySettings: {
+            /**
+             * @default full
+             * @enum {string}
+             */
+            tool_exposure: "full" | "search";
+        };
         GatewayCredential: {
             /** Format: uuid */
             id: string;
@@ -908,6 +936,59 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+        };
+    };
+    getGatewaySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewaySettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateGatewaySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GatewaySettings"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GatewaySettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description Unknown tool_exposure value */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     registerClientApp: {

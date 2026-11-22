@@ -102,6 +102,7 @@ fn draw_footer(frame: &mut Frame, app: &App, area: Rect) {
             ("j/k", "move"),
             ("n", "new credential"),
             ("x", "revoke"),
+            ("m", "tool mode"),
             ("r", "reload"),
         ],
         Tab::Activity => &[("j/k", "move"), ("r", "reload")],
@@ -483,7 +484,11 @@ fn draw_explorer(frame: &mut Frame, app: &mut App, area: Rect) {
 // ---------------------------------------------------------------------------
 
 fn draw_gateway(frame: &mut Frame, app: &mut App, area: Rect) {
-    let block = panel("Gateway credentials");
+    let title = match app.tool_exposure.as_deref() {
+        Some(mode) => format!("Gateway credentials · tools: {mode}"),
+        None => "Gateway credentials".to_string(),
+    };
+    let block = panel(&title);
     if placeholder(frame, area, block.clone(), &app.credentials) {
         return;
     }
@@ -705,6 +710,7 @@ fn draw_modal(frame: &mut Frame, modal: &Modal) {
                 Line::from("Gateway").bold(),
                 Line::from("n               new credential (token shown once)"),
                 Line::from("x / del         revoke selected"),
+                Line::from("m               tool exposure: full / search"),
                 Line::from(""),
                 Line::from("q, ctrl-c       quit").fg(DIM),
             ],

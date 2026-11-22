@@ -96,6 +96,15 @@ export default function ManualOfOperationPage() {
             <code className="font-mono text-xs text-fg">github__create_issue</code>, so names
             from different servers never collide.
           </p>
+          <p>
+            Many connections can mean hundreds of tools in your agent&apos;s context. Switch
+            Tool exposure to <strong>Tool search</strong> on the Gateway page and the client
+            sees only two tools:{" "}
+            <code className="font-mono text-xs text-fg">gateos__search_tools</code> finds
+            tools by keyword and returns their input schemas, and{" "}
+            <code className="font-mono text-xs text-fg">gateos__call_tool</code> calls one
+            by name. Reconnect your client after changing the setting.
+          </p>
         </Section>
 
         <Section title="4. Review and revoke access">

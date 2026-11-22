@@ -5,6 +5,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 
 use super::handler;
 use super::oauth_server;
+use super::settings;
 use crate::app_state::AppState;
 
 pub fn routes() -> Router<AppState> {
@@ -47,6 +48,10 @@ pub fn routes() -> Router<AppState> {
         .route(
             "/api/v1/client-apps/{id}/approve",
             axum::routing::post(oauth_server::approve),
+        )
+        .route(
+            "/api/v1/me/gateway-settings",
+            axum::routing::get(settings::get_settings).put(settings::put_settings),
         )
         .route(
             "/api/v1/client-apps",

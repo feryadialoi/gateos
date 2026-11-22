@@ -128,6 +128,39 @@ paths:
       responses:
         "204": { description: All sessions revoked }
         "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/v1/me/gateway-settings:
+    get:
+      tags: [users]
+      summary: The caller's gateway settings (tool exposure mode, ADR-0009)
+      operationId: getGatewaySettings
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GatewaySettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      tags: [users]
+      summary: Update the caller's gateway settings
+      operationId: updateGatewaySettings
+      description: >
+        tool_exposure=full lists every tool on /mcp tools/list. tool_exposure=search
+        lists only gateos__search_tools and gateos__call_tool, so a large catalog does
+        not fill the agent's context window.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GatewaySettings" }
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GatewaySettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { description: Unknown tool_exposure value }
   /oauth/register:
     post:
       tags: [auth]
@@ -698,6 +731,14 @@ components:
               description: { type: string }
               input_schema: { type: object }
         captured_at: { type: string, format: date-time }
+    GatewaySettings:
+      type: object
+      required: [tool_exposure]
+      properties:
+        tool_exposure:
+          type: string
+          enum: [full, search]
+          default: full
     GatewayCredential:
       type: object
       required: [id, name, token_prefix, created_at, revoked]

@@ -69,10 +69,16 @@ impl ConnectionsService {
 
         // Slug generation is rename-stable: derived once from the display name;
         // on slug collision (per owner) a short random suffix is appended.
+        // The gateway's own namespace is reserved (ADR-0009 meta tools).
         let base_slug = super::domain::slug_from_display_name(&display_name);
-        let slug = match repo::find_slug_conflict(&self.pool, owner_user_id, &base_slug).await? {
-            Some(_) => format!("{base_slug}-{}", random_suffix()),
-            None => base_slug,
+        let reserved = base_slug == crate::modules::gateway::toolsearch::RESERVED_SLUG;
+        let slug = match reserved
+            || repo::find_slug_conflict(&self.pool, owner_user_id, &base_slug)
+                .await?
+                .is_some()
+        {
+            true => format!("{base_slug}-{}", random_suffix()),
+            false => base_slug,
         };
 
         let connection = repo::insert(
@@ -816,6 +822,19 @@ impl ConnectionsService {
             Err(_) => self.snapshot_entries(owner_user_id, connection.id).await?,
         };
         Ok(tools)
+    }
+
+    /// Display names of the owner's enabled connections (no upstream calls).
+    pub async fn enabled_connection_names(
+        &self,
+        owner_user_id: Uuid,
+    ) -> Result<Vec<String>, ConnectionError> {
+        Ok(repo::list_for_owner(&self.pool, owner_user_id)
+            .await?
+            .into_iter()
+            .filter(|c| c.enabled)
+            .map(|c| c.display_name)
+            .collect())
     }
 
     pub async fn gateway_visible_tools(

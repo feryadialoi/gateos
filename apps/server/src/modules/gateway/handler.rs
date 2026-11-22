@@ -11,6 +11,8 @@ use serde_json::Value;
 
 use crate::app_state::AppState;
 use crate::modules::gateway::jsonrpc::{IdValue, InboundMessage, OutboundResponse, RpcError};
+use crate::modules::gateway::settings::{self, ToolExposure};
+use crate::modules::gateway::toolsearch;
 use crate::modules::jev::BuiltinOutcome;
 use crate::platform::ApiError;
 use crate::platform::metrics::ToolCallOutcome;
@@ -362,7 +364,19 @@ async fn handle_message(
             if !is_request {
                 return DispatchResult::Accepted;
             }
-            handle_tools_call(&state, caller, id, message.params.clone(), protocol_header).await
+            let params = message.params.clone();
+            let name = params
+                .as_ref()
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            match name {
+                toolsearch::SEARCH_TOOL => handle_search_tool(&state, caller, id, params).await,
+                toolsearch::CALL_TOOL => {
+                    handle_call_proxy(&state, caller, id, params, protocol_header).await
+                }
+                _ => handle_tools_call(&state, caller, id, params, protocol_header).await,
+            }
         }
         "resources/list" | "prompts/list" | "resources/read" | "prompts/get" => {
             if is_request {
@@ -429,6 +443,37 @@ async fn handle_tools_list(
     caller: &AuthedCaller,
     id: Option<IdValue>,
 ) -> DispatchResult {
+    // Search mode (ADR-0009): only the meta tools, never the whole catalog.
+    let exposure = match settings::tool_exposure(&state.pool, caller.user_id).await {
+        Ok(exposure) => exposure,
+        Err(e) => {
+            return DispatchResult::Error(RpcError::internal_data(format!(
+                "failed to read gateway settings: {e}"
+            )));
+        }
+    };
+    if exposure == ToolExposure::Search {
+        let servers = match state
+            .connections
+            .enabled_connection_names(caller.user_id)
+            .await
+        {
+            Ok(names) => names,
+            Err(e) => {
+                return DispatchResult::Error(RpcError::internal_data(format!(
+                    "failed to list connections: {e}"
+                )));
+            }
+        };
+        return DispatchResult::Response(rpc_response(
+            OutboundResponse::success(
+                id,
+                serde_json::json!({ "tools": toolsearch::meta_tool_entries(&servers) }),
+            ),
+            None,
+        ));
+    }
+
     let entries: Vec<Value> = match state
         .connections
         .gateway_visible_tools(caller.user_id)
@@ -638,6 +683,111 @@ async fn handle_tools_call(
             DispatchResult::Error(RpcError::tool_execution(e.as_message()))
         }
     }
+}
+
+/// In-band tool result (MCP convention): the model reads `text`, and
+/// `is_error` marks a failed call without a protocol error.
+fn text_result(id: Option<IdValue>, text: String, is_error: bool) -> DispatchResult {
+    DispatchResult::Response(rpc_response(
+        OutboundResponse::success(
+            id,
+            serde_json::json!({
+                "content": [{ "type": "text", "text": text }],
+                "isError": is_error,
+            }),
+        ),
+        None,
+    ))
+}
+
+/// gateos__search_tools: ranks the caller's own catalog (cached per user).
+async fn handle_search_tool(
+    state: &AppState,
+    caller: &AuthedCaller,
+    id: Option<IdValue>,
+    params: Option<Value>,
+) -> DispatchResult {
+    let arguments = params.as_ref().and_then(|p| p.get("arguments"));
+    let query = arguments
+        .and_then(|a| a.get("query"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if query.is_empty() {
+        return text_result(id, "query is required".into(), true);
+    }
+    let limit = arguments
+        .and_then(|a| a.get("limit"))
+        .and_then(Value::as_u64)
+        .map_or(toolsearch::DEFAULT_LIMIT, |n| {
+            (n as usize).clamp(1, toolsearch::MAX_LIMIT)
+        });
+
+    let catalog = match state.core.catalog_cache.get(caller.user_id) {
+        Some(catalog) => catalog,
+        None => match state
+            .connections
+            .gateway_visible_tools(caller.user_id)
+            .await
+        {
+            Ok(tools) => state.core.catalog_cache.put(caller.user_id, tools),
+            Err(e) => {
+                state
+                    .metrics
+                    .record_tool_call_in(toolsearch::RESERVED_SLUG, ToolCallOutcome::Error);
+                return DispatchResult::Error(RpcError::internal_data(format!(
+                    "failed to aggregate tools: {e}"
+                )));
+            }
+        },
+    };
+
+    let mut servers: Vec<String> = catalog.iter().map(|t| t.connection_name.clone()).collect();
+    servers.dedup();
+    let (matches, total) = toolsearch::search(&catalog, query, limit);
+    let body = toolsearch::search_result(&matches, total, &servers);
+    state
+        .metrics
+        .record_tool_call_in(toolsearch::RESERVED_SLUG, ToolCallOutcome::Success);
+    text_result(
+        id,
+        serde_json::to_string_pretty(&body).unwrap_or_else(|_| "{}".into()),
+        false,
+    )
+}
+
+/// gateos__call_tool: unwraps {name, arguments} and runs the ordinary
+/// tools/call path, so ownership checks, audit and metrics are identical to a
+/// direct call.
+async fn handle_call_proxy(
+    state: &AppState,
+    caller: &AuthedCaller,
+    id: Option<IdValue>,
+    params: Option<Value>,
+    protocol_header: Option<&str>,
+) -> DispatchResult {
+    let arguments = params.as_ref().and_then(|p| p.get("arguments"));
+    let name = arguments
+        .and_then(|a| a.get("name"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if name.is_empty() {
+        return text_result(id, "name is required".into(), true);
+    }
+    if toolsearch::is_meta_tool(name) {
+        return text_result(
+            id,
+            format!("{name} cannot be called through {}", toolsearch::CALL_TOOL),
+            true,
+        );
+    }
+    let inner_arguments = arguments
+        .and_then(|a| a.get("arguments"))
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let inner = serde_json::json!({ "name": name, "arguments": inner_arguments });
+    handle_tools_call(state, caller, id, Some(inner), protocol_header).await
 }
 
 /// Executes a builtin jev tool for the caller. Failures follow the MCP

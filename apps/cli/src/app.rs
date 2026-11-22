@@ -9,7 +9,7 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::api::{
     ApiError, ApiResult, AuditEvent, CapabilitySnapshot, Client, Connection, GatewayCredential,
-    GatewayCredentialCreated, NamespacedTool, TestResult, User,
+    GatewayCredentialCreated, GatewaySettings, NamespacedTool, TestResult, User,
 };
 
 /// How often the Dashboard and Activity tabs re-poll the activity feed.
@@ -97,6 +97,8 @@ pub enum Reply {
     Refreshed(String, ApiResult<CapabilitySnapshot>),
     Created(ApiResult<GatewayCredentialCreated>),
     Revoked(String, ApiResult<()>),
+    Settings(ApiResult<GatewaySettings>),
+    SettingsSaved(ApiResult<GatewaySettings>),
 }
 
 pub struct Status {
@@ -120,6 +122,8 @@ pub struct App {
     pub detail_scroll: u16,
     pub credentials: Loadable<Vec<GatewayCredential>>,
     pub credential_state: TableState,
+    /// `full` or `search` once loaded (ADR-0009).
+    pub tool_exposure: Option<String>,
     pub activity: Loadable<Vec<AuditEvent>>,
     pub activity_state: TableState,
     activity_in_flight: bool,
@@ -148,6 +152,7 @@ impl App {
             detail_scroll: 0,
             credentials: Loadable::Loading,
             credential_state: TableState::default(),
+            tool_exposure: None,
             activity: Loadable::Loading,
             activity_state: TableState::default(),
             activity_in_flight: false,
@@ -193,6 +198,17 @@ impl App {
 
     fn load_credentials(&mut self) {
         self.spawn(|c| async move { Reply::Credentials(c.credentials().await) });
+        self.spawn(|c| async move { Reply::Settings(c.gateway_settings().await) });
+    }
+
+    /// Flips tool exposure between `full` and `search`.
+    fn toggle_tool_exposure(&mut self) {
+        let next = match self.tool_exposure.as_deref() {
+            Some("full") => "search",
+            Some("search") => "full",
+            _ => return,
+        };
+        self.spawn(move |c| async move { Reply::SettingsSaved(c.set_tool_exposure(next).await) });
     }
 
     fn load_activity(&mut self) {
@@ -270,6 +286,20 @@ impl App {
                 self.credential_state
                     .select(clamped(len, self.credential_state.selected()));
             }
+            Reply::Settings(result) => match result {
+                Ok(settings) => self.tool_exposure = Some(settings.tool_exposure),
+                Err(e) => self.fail(&e),
+            },
+            Reply::SettingsSaved(result) => match result {
+                Ok(settings) => {
+                    self.info(format!(
+                        "Tool exposure: {}. Reconnect MCP clients to reload the tool list.",
+                        settings.tool_exposure
+                    ));
+                    self.tool_exposure = Some(settings.tool_exposure);
+                }
+                Err(e) => self.fail(&e),
+            },
             Reply::Activity(result) => {
                 self.activity_in_flight = false;
                 match result {
@@ -412,6 +442,7 @@ impl App {
                     name: String::new(),
                 });
             }
+            (Tab::Gateway, KeyCode::Char('m')) => self.toggle_tool_exposure(),
             (Tab::Gateway, KeyCode::Char('x') | KeyCode::Delete) => {
                 if let Some(cred) = self.selected_credential().filter(|c| !c.revoked) {
                     self.modal = Some(Modal::ConfirmRevoke {

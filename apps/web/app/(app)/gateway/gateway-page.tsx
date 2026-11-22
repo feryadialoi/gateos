@@ -4,13 +4,24 @@ import { useState } from "react";
 import {
   Cable,
   KeyRound,
+  ListTree,
   Plus,
+  Search,
   ShieldAlert,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { errorMessage, formatDateTime, relativeTime } from "@/lib/format";
-import { useConnectedApps, useGatewayCredentials, useGatewayMutations, useRevokeConnectedApp } from "@/lib/queries";
+import {
+  useConnectedApps,
+  useGatewayCredentials,
+  useGatewayMutations,
+  useGatewaySettings,
+  useRevokeConnectedApp,
+  useUpdateGatewaySettings,
+} from "@/lib/queries";
+import type { ToolExposure } from "@/lib/api/types";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +67,7 @@ export function GatewayPage() {
       </p>
 
       <EndpointCard />
+      <ToolExposureCard />
       <ConnectedAppsCard />
 
       <Card>
@@ -163,6 +175,101 @@ function EndpointCard() {
         <span className="text-xs text-subtle">
           replace the host with your deployment URL in other environments
         </span>
+      </CardContent>
+    </Card>
+  );
+}
+
+const EXPOSURE_OPTIONS: {
+  value: ToolExposure;
+  icon: typeof Search;
+  title: string;
+  body: string;
+}[] = [
+  {
+    value: "full",
+    icon: ListTree,
+    title: "Full list",
+    body: "tools/list returns every tool on every enabled connection.",
+  },
+  {
+    value: "search",
+    icon: Search,
+    title: "Tool search",
+    body: "tools/list returns gateos__search_tools and gateos__call_tool only. The agent searches for the tools it needs, so its context window stays small.",
+  },
+];
+
+function ToolExposureCard() {
+  const settings = useGatewaySettings();
+  const update = useUpdateGatewaySettings();
+  const current = settings.data?.tool_exposure;
+
+  function choose(value: ToolExposure) {
+    if (value === current || update.isPending) return;
+    toast.promise(update.mutateAsync({ tool_exposure: value }), {
+      loading: "Saving…",
+      success:
+        value === "search"
+          ? "Tool search on. Reconnect your MCP clients to reload the tool list."
+          : "Full tool list on. Reconnect your MCP clients to reload the tool list.",
+      error: (error: unknown) => errorMessage(error),
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Tool exposure</CardTitle>
+        <CardDescription>
+          How <span className="font-mono text-xs">/mcp</span> presents your tools
+          to MCP clients.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="pb-5">
+        {settings.isError ? (
+          <InlineAlert
+            message={errorMessage(settings.error)}
+            onRetry={() => void settings.refetch()}
+            retrying={settings.isRefetching}
+          />
+        ) : settings.isPending ? (
+          <Skeleton className="h-20 w-full rounded-md" />
+        ) : (
+          <div role="radiogroup" aria-label="Tool exposure" className="grid gap-2 sm:grid-cols-2">
+            {EXPOSURE_OPTIONS.map((option) => {
+              const selected = option.value === current;
+              const Icon = option.icon;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  disabled={update.isPending}
+                  onClick={() => choose(option.value)}
+                  className={cn(
+                    "flex items-start gap-3 rounded-md border px-3.5 py-3 text-left transition-colors disabled:opacity-60",
+                    selected
+                      ? "border-accent bg-accent-soft"
+                      : "border-line hover:bg-raised",
+                  )}
+                >
+                  <Icon className="mt-0.5 size-4 shrink-0 text-subtle" aria-hidden />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-2 text-[13px] font-medium">
+                      {option.title}
+                      {selected ? <Badge variant="success">Active</Badge> : null}
+                    </span>
+                    <span className="mt-0.5 block text-xs leading-relaxed text-subtle">
+                      {option.body}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </CardContent>
     </Card>
   );

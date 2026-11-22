@@ -9,7 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api } from "@/lib/api/client";
-import type { ConnectionInput } from "@/lib/api/types";
+import type { ConnectionInput, GatewaySettings } from "@/lib/api/types";
 
 export const qk = {
   me: ["me"] as const,
@@ -18,6 +18,7 @@ export const qk = {
   capabilities: (id: string) => ["connections", id, "capabilities"] as const,
   gatewayCredentials: ["gateway-credentials"] as const,
   connectedApps: ["connected-apps"] as const,
+  gatewaySettings: ["gateway-settings"] as const,
   tools: ["tools"] as const,
   activity: ["activity"] as const,
 };
@@ -50,6 +51,18 @@ export function useGatewayCredentials() {
   return useQuery({
     queryKey: qk.gatewayCredentials,
     queryFn: api.listGatewayCredentials,
+  });
+}
+
+export function useGatewaySettings() {
+  return useQuery({ queryKey: qk.gatewaySettings, queryFn: api.getGatewaySettings });
+}
+
+export function useUpdateGatewaySettings() {
+  const invalidate = useInvalidate();
+  return useMutation({
+    mutationFn: (input: GatewaySettings) => api.updateGatewaySettings(input),
+    onSuccess: () => invalidate(qk.gatewaySettings, qk.activity),
   });
 }
 
