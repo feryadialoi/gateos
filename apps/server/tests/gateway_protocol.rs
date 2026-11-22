@@ -253,3 +253,239 @@ async fn alice_cannot_call_bobs_tools_through_the_gateway() {
         "error message must not leak upstream details: {message}"
     );
 }
+
+/// Generic request through the full router (management API).
+async fn send(
+    state: &gateos_server::app_state::AppState,
+    method: &str,
+    uri: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+) -> (StatusCode, serde_json::Value) {
+    let app = gateos_server::bootstrap::build_router(state.clone());
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let request = builder
+        .body(Body::from(body.unwrap_or_default().to_string()))
+        .expect("request");
+    let response = app.oneshot(request).await.expect("router response");
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+        .await
+        .expect("body");
+    let json = serde_json::from_slice(&bytes).unwrap_or(serde_json::json!(null));
+    (status, json)
+}
+
+async fn browser_session(state: &gateos_server::app_state::AppState, user: uuid::Uuid) -> String {
+    let session = gateos_server::platform::crypto::generate_token("");
+    sqlx::query(
+        "INSERT INTO browser_sessions (user_id, token_hash, expires_at) \
+         VALUES ($1, $2, now() + interval '1 hour')",
+    )
+    .bind(user)
+    .bind(gateos_server::platform::crypto::hash_token(&session))
+    .execute(&state.pool)
+    .await
+    .expect("browser session");
+    format!("go_session={session}")
+}
+
+/// Text payload of an in-band tool result, parsed as JSON when possible.
+fn tool_text(response: &serde_json::Value) -> serde_json::Value {
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    serde_json::from_str(text).unwrap_or(serde_json::json!(text))
+}
+
+#[tokio::test]
+async fn search_mode_exposes_meta_tools_and_proxies_calls() {
+    let Some(db_url) = test_database_url() else {
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        return;
+    };
+    let _stub_started = spawn_stub().await;
+    let state = app_state(&db_url).await;
+    let tag = unique();
+
+    let alice = provision_user(&state.pool, &format!("ts-{tag}@test.local")).await;
+    let bob = provision_user(&state.pool, &format!("ts-bob-{tag}@test.local")).await;
+    state
+        .connections
+        .create(
+            alice,
+            connection_input("Stub Upstream", &stub_url(), "none", None),
+        )
+        .await
+        .expect("alice connection");
+    state
+        .connections
+        .create(bob, connection_input("Bob Stub", &stub_url(), "none", None))
+        .await
+        .expect("bob connection");
+
+    // A connection named after the gateway never takes the reserved slug.
+    let reserved = state
+        .connections
+        .create(alice, connection_input("GateOS", &stub_url(), "none", None))
+        .await
+        .expect("reserved-name connection");
+    let reserved_slug = reserved["slug"].as_str().unwrap_or_default();
+    assert!(
+        reserved_slug.starts_with("gateos-"),
+        "slug gateos is reserved; got {reserved_slug}"
+    );
+
+    // Settings API: default full, then switch Alice to search.
+    let cookie = browser_session(&state, alice).await;
+    let (status, body) = send(
+        &state,
+        "GET",
+        "/api/v1/me/gateway-settings",
+        &[("Cookie", cookie.as_str())],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["tool_exposure"], "full");
+    let (status, body) = send(
+        &state,
+        "PUT",
+        "/api/v1/me/gateway-settings",
+        &[
+            ("Cookie", cookie.as_str()),
+            ("Content-Type", "application/json"),
+        ],
+        Some(r#"{"tool_exposure":"search"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["tool_exposure"], "search");
+    let (status, _) = send(&state, "GET", "/api/v1/me/gateway-settings", &[], None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Alice's MCP session.
+    let (_, token) = state
+        .gateway_credentials
+        .create(alice, "ts", None)
+        .await
+        .expect("credential");
+    let auth = format!("Bearer {token}");
+    let (_, _, session) = post_mcp(
+        &state,
+        &[("Authorization", auth.as_str())],
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+    )
+    .await;
+    let session = session.expect("session id");
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Mcp-Session-Id", session.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+
+    // 1. tools/list returns exactly the two meta tools.
+    let (status, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = response["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["gateos__search_tools", "gateos__call_tool"]);
+
+    // 2. Search finds Alice's stub tool with its schema, never Bob's.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"gateos__search_tools","arguments":{"query":"sum","limit":20}}}"#,
+    )
+    .await;
+    assert_eq!(response["result"]["isError"], false);
+    let found = tool_text(&response);
+    let found_names: Vec<&str> = found["tools"]
+        .as_array()
+        .expect("search tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(found_names.contains(&"stub-upstream__sum"), "got {found}");
+    assert!(found["tools"][0]["inputSchema"].is_object());
+    assert!(
+        !found_names.iter().any(|n| n.starts_with("bob-stub")),
+        "search must stay inside the caller's catalog: {found_names:?}"
+    );
+
+    // 3. call_tool executes through the ordinary routing.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"gateos__call_tool","arguments":{"name":"stub-upstream__sum","arguments":{"a":40,"b":2}}}}"#,
+    )
+    .await;
+    assert_eq!(response["result"]["content"][0]["text"], "42");
+
+    // 4. call_tool cannot reach Bob's tools.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"gateos__call_tool","arguments":{"name":"bob-stub__sum","arguments":{"a":1,"b":1}}}}"#,
+    )
+    .await;
+    assert_eq!(response["error"]["code"], -32000, "foreign tool rejected");
+
+    // 5. call_tool refuses to wrap a meta tool.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"gateos__call_tool","arguments":{"name":"gateos__call_tool"}}}"#,
+    )
+    .await;
+    assert_eq!(response["result"]["isError"], true);
+
+    // 6. Direct tools/call with a real name still works in search mode.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"stub-upstream__sum","arguments":{"a":2,"b":3}}}"#,
+    )
+    .await;
+    assert_eq!(response["result"]["content"][0]["text"], "5");
+
+    // 7. Back to full: tools/list is the whole catalog again.
+    let (status, _) = send(
+        &state,
+        "PUT",
+        "/api/v1/me/gateway-settings",
+        &[
+            ("Cookie", cookie.as_str()),
+            ("Content-Type", "application/json"),
+        ],
+        Some(r#"{"tool_exposure":"full"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":8,"method":"tools/list"}"#,
+    )
+    .await;
+    let names: Vec<&str> = response["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"stub-upstream__sum"));
+    assert!(!names.contains(&"gateos__search_tools"));
+}

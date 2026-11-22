@@ -62,6 +62,10 @@ Create a credential in the web UI (`/gateway`), then point your MCP client at it
 
 Tools are namespaced per connection (`{connection-slug}__{tool}`).
 
+Large catalogs: set Tool exposure to **Tool search** on `/gateway` (or `m` in the
+TUI Gateway tab). `tools/list` then returns only `gateos__search_tools` and
+`gateos__call_tool` (ADR-0009).
+
 ## Quality gates
 
 ```bash

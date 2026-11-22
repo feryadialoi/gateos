@@ -149,6 +149,12 @@ struct ErrorDetail {
     message: String,
 }
 
+/// Per-user gateway settings (ADR-0009). `tool_exposure` is `full` or `search`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GatewaySettings {
+    pub tool_exposure: String,
+}
+
 #[derive(Serialize)]
 struct NewCredential<'a> {
     name: &'a str,
@@ -288,6 +294,21 @@ impl Client {
         )
         .await?;
         Ok(())
+    }
+
+    pub async fn gateway_settings(&self) -> ApiResult<GatewaySettings> {
+        self.send(reqwest::Method::GET, "/api/v1/me/gateway-settings", None)
+            .await
+    }
+
+    pub async fn set_tool_exposure(&self, tool_exposure: &str) -> ApiResult<GatewaySettings> {
+        let body = serde_json::json!({ "tool_exposure": tool_exposure });
+        self.send(
+            reqwest::Method::PUT,
+            "/api/v1/me/gateway-settings",
+            Some(body),
+        )
+        .await
     }
 
     pub async fn activity(&self, limit: u32) -> ApiResult<Vec<AuditEvent>> {

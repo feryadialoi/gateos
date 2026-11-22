@@ -16,6 +16,8 @@ export type NamespacedTool = components["schemas"]["NamespacedTool"];
 export type GatewayCredential = components["schemas"]["GatewayCredential"];
 export type GatewayCredentialCreated = components["schemas"]["GatewayCredentialCreated"];
 export type AuditEvent = components["schemas"]["AuditEvent"];
+export type GatewaySettings = components["schemas"]["GatewaySettings"];
+export type ToolExposure = GatewaySettings["tool_exposure"];
 export type ApiErrorCode =
   components["schemas"]["Error"]["error"]["code"];
 

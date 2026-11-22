@@ -7,6 +7,7 @@ import type {
   CapabilitySnapshot,
   GatewayCredential,
   GatewayCredentialCreated,
+  GatewaySettings,
   NamespacedTool,
   TestResult,
   User,
@@ -62,7 +63,7 @@ function toHttpError(status: number, payload: unknown): ApiError {
  * When NEXT_PUBLIC_USE_MOCKS=true, requests resolve against the mock instead.
  */
 export async function request<T>(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   init?: RequestInit,
 ): Promise<T> {
@@ -107,6 +108,10 @@ export const api = {
   /* --- users --- */
   getMe: () => request<User>("GET", "/api/v1/me"),
   revokeAllSessions: () => request<void>("DELETE", "/api/v1/me/sessions"),
+  getGatewaySettings: () =>
+    request<GatewaySettings>("GET", "/api/v1/me/gateway-settings"),
+  updateGatewaySettings: (input: GatewaySettings) =>
+    request<GatewaySettings>("PUT", "/api/v1/me/gateway-settings", { body: input }),
 
   /* --- connections --- */
   listConnections: () =>

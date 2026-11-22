@@ -457,7 +457,27 @@ function snapTo(conn: Conn): CapabilitySnapshot {
   return capabilitiesFor(conn);
 }
 
+const gatewaySettings: { tool_exposure: "full" | "search" } = { tool_exposure: "full" };
+
 const routes: Route[] = [
+  /* gateway settings (ADR-0009) */
+  {
+    method: "GET",
+    match: (s) => s.join("/") === "api/v1/me/gateway-settings",
+    handle: () => ok({ ...gatewaySettings }),
+  },
+  {
+    method: "PUT",
+    match: (s) => s.join("/") === "api/v1/me/gateway-settings",
+    handle: (_s, init) => {
+      const body = (init?.body ?? {}) as { tool_exposure?: string };
+      if (body.tool_exposure !== "full" && body.tool_exposure !== "search")
+        throw badRequest("tool_exposure must be full or search");
+      gatewaySettings.tool_exposure = body.tool_exposure;
+      return ok({ ...gatewaySettings });
+    },
+  },
+
   /* auth */
   {
     method: "POST",

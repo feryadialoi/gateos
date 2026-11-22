@@ -10,6 +10,8 @@ pub mod interfaces;
 pub mod jsonrpc;
 pub mod oauth_server;
 pub mod sessions;
+pub mod settings;
+pub mod toolsearch;
 
 use std::sync::Arc;
 
@@ -17,6 +19,8 @@ use std::sync::Arc;
 pub struct GatewayCore {
     pub sessions: sessions::SessionRegistry,
     pub rate_limiter: crate::platform::ratelimit::RateLimiter,
+    /// Per-user tool catalog for gateos__search_tools (ADR-0009).
+    pub catalog_cache: toolsearch::CatalogCache,
 }
 
 impl Default for GatewayCore {
@@ -31,6 +35,7 @@ impl GatewayCore {
             sessions: sessions::SessionRegistry::new(),
             // MCP POST rate: 60/minute per gateway credential.
             rate_limiter: crate::platform::ratelimit::RateLimiter::per_minute(60),
+            catalog_cache: toolsearch::CatalogCache::default(),
         }
     }
 }
