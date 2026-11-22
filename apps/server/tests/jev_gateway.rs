@@ -231,11 +231,11 @@ async fn initialize_and_list(
         state,
         &[
             ("Authorization", format!("Bearer {token}")),
-            ("Mcp-Session-Id", session),
+            ("Mcp-Session-Id", session.clone()),
         ],
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    (status, response, None)
+    (status, response, Some(session))
 }
