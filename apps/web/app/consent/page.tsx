@@ -190,7 +190,7 @@ function SignInStep() {
       </CardHeader>
       <CardContent>
         <Button className="w-full">
-          <Link href={`/auth/google/login?next=${encodeURIComponent(`/auth/client-app/authorize?${search}`)}`}>
+          <Link href={`/auth/google/login?next=${encodeURIComponent(`/consent?${search}`)}`}>
             Continue with Google
           </Link>
         </Button>
