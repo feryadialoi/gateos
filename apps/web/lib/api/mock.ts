@@ -457,7 +457,7 @@ function snapTo(conn: Conn): CapabilitySnapshot {
   return capabilitiesFor(conn);
 }
 
-const gatewaySettings: { tool_exposure: "full" | "search" } = { tool_exposure: "full" };
+const gatewaySettings: { tool_exposure: "full" | "search" | "code" } = { tool_exposure: "full" };
 
 const routes: Route[] = [
   /* gateway settings (ADR-0009) */
@@ -471,8 +471,12 @@ const routes: Route[] = [
     match: (s) => s.join("/") === "api/v1/me/gateway-settings",
     handle: (_s, init) => {
       const body = (init?.body ?? {}) as { tool_exposure?: string };
-      if (body.tool_exposure !== "full" && body.tool_exposure !== "search")
-        throw badRequest("tool_exposure must be full or search");
+      if (
+        body.tool_exposure !== "full" &&
+        body.tool_exposure !== "search" &&
+        body.tool_exposure !== "code"
+      )
+        throw badRequest("tool_exposure must be full, search or code");
       gatewaySettings.tool_exposure = body.tool_exposure;
       return ok({ ...gatewaySettings });
     },

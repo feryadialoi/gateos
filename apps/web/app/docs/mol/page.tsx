@@ -105,6 +105,18 @@ export default function ManualOfOperationPage() {
             <code className="font-mono text-xs text-fg">gateos__call_tool</code> calls one
             by name. Reconnect your client after changing the setting.
           </p>
+          <p>
+            <strong>Code mode</strong> goes one step further: the client sees{" "}
+            <code className="font-mono text-xs text-fg">gateos__search_tools</code> and{" "}
+            <code className="font-mono text-xs text-fg">gateos__run_code</code>. The agent
+            writes one short JavaScript program, such as{" "}
+            <code className="font-mono text-xs text-fg">
+              {"const issues = await tools.github.list_issues({ state: \"open\" }); return issues.length;"}
+            </code>
+            , and only what the program returns comes back. Each tool call inside it is
+            checked and audited like a direct call. A program runs for at most 30 seconds
+            and 50 tool calls, with no network or file access of its own.
+          </p>
         </Section>
 
         <Section title="4. Review and revoke access">

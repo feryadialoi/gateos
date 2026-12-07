@@ -3,6 +3,7 @@
 import { useState } from "react";
 import {
   Cable,
+  Code2,
   KeyRound,
   ListTree,
   Plus,
@@ -198,7 +199,19 @@ const EXPOSURE_OPTIONS: {
     title: "Tool search",
     body: "tools/list returns gateos__search_tools and gateos__call_tool only. The agent searches for the tools it needs, so its context window stays small.",
   },
+  {
+    value: "code",
+    icon: Code2,
+    title: "Code mode",
+    body: "tools/list returns gateos__search_tools and gateos__run_code only. The agent writes one JavaScript program that calls several tools, and only its result comes back.",
+  },
 ];
+
+const EXPOSURE_SAVED: Record<ToolExposure, string> = {
+  full: "Full tool list on.",
+  search: "Tool search on.",
+  code: "Code mode on.",
+};
 
 function ToolExposureCard() {
   const settings = useGatewaySettings();
@@ -209,10 +222,7 @@ function ToolExposureCard() {
     if (value === current || update.isPending) return;
     toast.promise(update.mutateAsync({ tool_exposure: value }), {
       loading: "Saving…",
-      success:
-        value === "search"
-          ? "Tool search on. Reconnect your MCP clients to reload the tool list."
-          : "Full tool list on. Reconnect your MCP clients to reload the tool list.",
+      success: `${EXPOSURE_SAVED[value]} Reconnect your MCP clients to reload the tool list.`,
       error: (error: unknown) => errorMessage(error),
     });
   }
@@ -236,7 +246,7 @@ function ToolExposureCard() {
         ) : settings.isPending ? (
           <Skeleton className="h-20 w-full rounded-md" />
         ) : (
-          <div role="radiogroup" aria-label="Tool exposure" className="grid gap-2 sm:grid-cols-2">
+          <div role="radiogroup" aria-label="Tool exposure" className="grid gap-2 sm:grid-cols-3">
             {EXPOSURE_OPTIONS.map((option) => {
               const selected = option.value === current;
               const Icon = option.icon;

@@ -147,7 +147,9 @@ paths:
       description: >
         tool_exposure=full lists every tool on /mcp tools/list. tool_exposure=search
         lists only gateos__search_tools and gateos__call_tool, so a large catalog does
-        not fill the agent's context window.
+        not fill the agent's context window. tool_exposure=code lists only
+        gateos__search_tools and gateos__run_code, which runs a JavaScript program that
+        calls the tools and returns only its result (ADR-0010).
       requestBody:
         required: true
         content:
@@ -737,7 +739,7 @@ components:
       properties:
         tool_exposure:
           type: string
-          enum: [full, search]
+          enum: [full, search, code]
           default: full
     GatewayCredential:
       type: object

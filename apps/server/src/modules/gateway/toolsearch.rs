@@ -29,7 +29,7 @@ const CATALOG_TTL: Duration = Duration::from_secs(60);
 const MAX_CACHED_USERS: usize = 1024;
 
 pub fn is_meta_tool(name: &str) -> bool {
-    name == SEARCH_TOOL || name == CALL_TOOL
+    name == SEARCH_TOOL || name == CALL_TOOL || name == super::codemode::RUN_CODE
 }
 
 /// tools/list entries for search mode. `servers` names the caller's enabled

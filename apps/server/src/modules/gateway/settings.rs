@@ -18,6 +18,8 @@ pub enum ToolExposure {
     Full,
     /// Only the gateway meta tools (search + call proxy).
     Search,
+    /// Search + run a program that calls the tools (ADR-0010).
+    Code,
 }
 
 impl ToolExposure {
@@ -25,12 +27,14 @@ impl ToolExposure {
         match self {
             Self::Full => "full",
             Self::Search => "search",
+            Self::Code => "code",
         }
     }
 
     fn parse(raw: &str) -> Self {
         match raw {
             "search" => Self::Search,
+            "code" => Self::Code,
             _ => Self::Full,
         }
     }

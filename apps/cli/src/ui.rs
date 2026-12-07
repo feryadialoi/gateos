@@ -710,7 +710,7 @@ fn draw_modal(frame: &mut Frame, modal: &Modal) {
                 Line::from("Gateway").bold(),
                 Line::from("n               new credential (token shown once)"),
                 Line::from("x / del         revoke selected"),
-                Line::from("m               tool exposure: full / search"),
+                Line::from("m               tool exposure: full / search / code"),
                 Line::from(""),
                 Line::from("q, ctrl-c       quit").fg(DIM),
             ],
