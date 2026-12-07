@@ -1,5 +1,6 @@
 # GateOS
 
+[![deploy](https://github.com/feryadialoi/gateos/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/feryadialoi/gateos/actions/workflows/deploy.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Multi-user, secure MCP (Model Context Protocol) gateway and management platform.
