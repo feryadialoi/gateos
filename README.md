@@ -26,6 +26,7 @@ tools through a single gateway endpoint from any MCP client, with strict per-use
 | 🔌 **Bring your own servers** | Register any Streamable HTTP MCP server, test it, and see its tools, resources and prompts; provider OAuth (Notion) refreshes on its own |
 | 🚪 **One endpoint** | Every authorized tool behind `/mcp`, namespaced per connection as `{connection-slug}__{tool}` |
 | 🔎 **Tool search mode** | Large catalogs collapse to `gateos__search_tools` and `gateos__call_tool`, so they do not flood the agent's context (ADR-0009) |
+| 🧩 **Code mode** | The agent writes one JavaScript program that calls several tools in a sandbox, and only its result comes back (ADR-0010) |
 | 🎟️ **Two ways to connect a client** | Static `go_` gateway tokens, or OAuth 2.1 grants issued after browser consent on your Google session |
 | 👥 **Per-user isolation** | Every query is scoped to its owner, checked by cross-user integration tests (ADR-0004) |
 | 🧾 **Audit and tracing** | An activity log of what ran, and OpenTelemetry traces from HTTP request to upstream call when one env var is set (ADR-0006) |
@@ -93,6 +94,13 @@ Tools are namespaced per connection (`{connection-slug}__{tool}`).
 Large catalogs: set Tool exposure to **Tool search** on `/gateway` (or `m` in the
 TUI Gateway tab). `tools/list` then returns only `gateos__search_tools` and
 `gateos__call_tool` (ADR-0009).
+
+Multi-step tasks: set Tool exposure to **Code mode**. `tools/list` then returns
+`gateos__search_tools`, which answers with TypeScript declarations, and
+`gateos__run_code`, which runs a program such as
+`return (await tools.github.list_issues({ state: "open" })).length;` in an embedded
+QuickJS sandbox (ADR-0010). Each tool call inside it is checked and audited like a
+direct call.
 
 ## ✅ Quality gates
 

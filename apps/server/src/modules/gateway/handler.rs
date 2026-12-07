@@ -12,7 +12,7 @@ use serde_json::Value;
 use crate::app_state::AppState;
 use crate::modules::gateway::jsonrpc::{IdValue, InboundMessage, OutboundResponse, RpcError};
 use crate::modules::gateway::settings::{self, ToolExposure};
-use crate::modules::gateway::toolsearch;
+use crate::modules::gateway::{codemode, toolsearch};
 use crate::modules::jev::BuiltinOutcome;
 use crate::platform::ApiError;
 use crate::platform::metrics::ToolCallOutcome;
@@ -124,8 +124,7 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
     };
 
     // ---- 3) Per-credential rate limit (keyed by the presented secret's hash).
-    let rate_key = crate::platform::crypto::hash_token(bearer.expect("checked above"));
-    if !state.core.rate_limiter.check(&rate_key) {
+    if !state.core.rate_limiter.check(&caller.rate_key) {
         state.metrics.record_tool_call(ToolCallOutcome::Rejected);
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -279,6 +278,8 @@ fn origin_allowed(state: &AppState, origin: &str) -> bool {
 pub struct AuthedCaller {
     pub user_id: uuid::Uuid,
     pub via: String,
+    /// Rate-limit bucket: the presented secret's hash.
+    pub rate_key: String,
 }
 
 async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCaller>, ApiError> {
@@ -292,6 +293,7 @@ async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCa
             return Ok(Some(AuthedCaller {
                 user_id: credential.owner_user_id,
                 via: "api-key".to_string(),
+                rate_key: crate::platform::crypto::hash_token(token),
             }));
         }
         Ok(None) => {}
@@ -308,6 +310,7 @@ async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCa
             Ok(Some(AuthedCaller {
                 user_id: grant.user_id,
                 via: grant.client_name,
+                rate_key: crate::platform::crypto::hash_token(token),
             }))
         }
         Ok(None) => Ok(None),
@@ -375,6 +378,7 @@ async fn handle_message(
                 toolsearch::CALL_TOOL => {
                     handle_call_proxy(&state, caller, id, params, protocol_header).await
                 }
+                codemode::RUN_CODE => handle_run_code(&state, caller, id, params).await,
                 _ => handle_tools_call(&state, caller, id, params, protocol_header).await,
             }
         }
@@ -443,7 +447,8 @@ async fn handle_tools_list(
     caller: &AuthedCaller,
     id: Option<IdValue>,
 ) -> DispatchResult {
-    // Search mode (ADR-0009): only the meta tools, never the whole catalog.
+    // Search (ADR-0009) and code (ADR-0010) modes: only the meta tools,
+    // never the whole catalog.
     let exposure = match settings::tool_exposure(&state.pool, caller.user_id).await {
         Ok(exposure) => exposure,
         Err(e) => {
@@ -452,7 +457,7 @@ async fn handle_tools_list(
             )));
         }
     };
-    if exposure == ToolExposure::Search {
+    if exposure != ToolExposure::Full {
         let servers = match state
             .connections
             .enabled_connection_names(caller.user_id)
@@ -468,7 +473,10 @@ async fn handle_tools_list(
         return DispatchResult::Response(rpc_response(
             OutboundResponse::success(
                 id,
-                serde_json::json!({ "tools": toolsearch::meta_tool_entries(&servers) }),
+                serde_json::json!({ "tools": match exposure {
+                    ToolExposure::Code => codemode::meta_tool_entries(&servers),
+                    _ => toolsearch::meta_tool_entries(&servers),
+                } }),
             ),
             None,
         ));
@@ -533,7 +541,23 @@ async fn handle_tools_call(
         Some(name) => name,
         None => return DispatchResult::Error(RpcError::invalid_params()),
     };
+    match execute_tool(state, caller, requested_name, arguments).await {
+        Ok(result) => {
+            DispatchResult::Response(rpc_response(OutboundResponse::success(id, result), None))
+        }
+        Err(error) => DispatchResult::Error(error),
+    }
+}
 
+/// Runs one tool of the caller's catalog and returns its MCP result. Shared
+/// by tools/call and code mode (ADR-0010), so ownership resolution,
+/// credentials, audit, metrics and spans are identical for both.
+async fn execute_tool(
+    state: &AppState,
+    caller: &AuthedCaller,
+    requested_name: &str,
+    arguments: Option<serde_json::Map<String, Value>>,
+) -> Result<Value, RpcError> {
     // Resolve the namespaced tool strictly within the caller's own connections.
     let (connection, upstream_tool) = match state
         .connections
@@ -547,7 +571,7 @@ async fn handle_tools_call(
                 crate::platform::metrics::UNRESOLVED_NAMESPACE,
                 "unknown_tool",
             );
-            return DispatchResult::Error(RpcError::tool_execution(format!(
+            return Err(RpcError::tool_execution(format!(
                 "unknown tool: {requested_name}"
             )));
         }
@@ -557,7 +581,7 @@ async fn handle_tools_call(
                 crate::platform::metrics::UNRESOLVED_NAMESPACE,
                 "resolution_failed",
             );
-            return DispatchResult::Error(RpcError::internal_data(format!(
+            return Err(RpcError::internal_data(format!(
                 "tool resolution failed: {requested_name}"
             )));
         }
@@ -577,7 +601,7 @@ async fn handle_tools_call(
             state
                 .metrics
                 .record_tool_error(&tool_namespace, "credentials_unavailable");
-            return DispatchResult::Error(RpcError::tool_execution(
+            return Err(RpcError::tool_execution(
                 "failed to resolve upstream credential".to_string(),
             ));
         }
@@ -590,7 +614,6 @@ async fn handle_tools_call(
         return handle_builtin_call(
             state,
             caller,
-            id,
             connection,
             upstream_tool,
             bearer,
@@ -617,7 +640,7 @@ async fn handle_tools_call(
             state
                 .metrics
                 .record_tool_error(&tool_namespace, upstream_error_kind(&e));
-            return DispatchResult::Error(RpcError::tool_execution(format!(
+            return Err(RpcError::tool_execution(format!(
                 "upstream connection failed: {}",
                 e.as_message()
             )));
@@ -655,10 +678,7 @@ async fn handle_tools_call(
             )
             .await;
             span.record("outcome", "success");
-            DispatchResult::Response(rpc_response(
-                OutboundResponse::success(id, result_json),
-                None,
-            ))
+            Ok(result_json)
         }
         Err(e) => {
             state
@@ -680,7 +700,7 @@ async fn handle_tools_call(
             .await;
             span.record("outcome", "error");
             span.record("error_kind", upstream_error_kind(&e));
-            DispatchResult::Error(RpcError::tool_execution(e.as_message()))
+            Err(RpcError::tool_execution(e.as_message()))
         }
     }
 }
@@ -745,15 +765,95 @@ async fn handle_search_tool(
     let mut servers: Vec<String> = catalog.iter().map(|t| t.connection_name.clone()).collect();
     servers.dedup();
     let (matches, total) = toolsearch::search(&catalog, query, limit);
-    let body = toolsearch::search_result(&matches, total, &servers);
+    // Code mode answers with TypeScript declarations to call from a program.
+    let code_mode = matches!(
+        settings::tool_exposure(&state.pool, caller.user_id).await,
+        Ok(ToolExposure::Code)
+    );
+    let text = if code_mode {
+        codemode::search_result(&matches, total, &servers)
+    } else {
+        let body = toolsearch::search_result(&matches, total, &servers);
+        serde_json::to_string_pretty(&body).unwrap_or_else(|_| "{}".into())
+    };
     state
         .metrics
         .record_tool_call_in(toolsearch::RESERVED_SLUG, ToolCallOutcome::Success);
-    text_result(
-        id,
-        serde_json::to_string_pretty(&body).unwrap_or_else(|_| "{}".into()),
-        false,
-    )
+    text_result(id, text, false)
+}
+
+/// gateos__run_code (ADR-0010): runs the caller's program in the sandbox.
+/// Every tool call the program makes counts against the caller's rate limit
+/// and runs through `execute_tool`, like a direct tools/call.
+async fn handle_run_code(
+    state: &AppState,
+    caller: &AuthedCaller,
+    id: Option<IdValue>,
+    params: Option<Value>,
+) -> DispatchResult {
+    let code = params
+        .as_ref()
+        .and_then(|p| p.get("arguments"))
+        .and_then(|a| a.get("code"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    if code.trim().is_empty() {
+        return text_result(id, "code is required".into(), true);
+    }
+
+    let deadline = tokio::time::Instant::now() + codemode::MAX_RUN_TIME;
+    let (calls, mut requests) = tokio::sync::mpsc::channel::<codemode::ToolRequest>(1);
+    let mut run = tokio::task::spawn_blocking(move || {
+        codemode::run_blocking(&code, calls, codemode::MAX_RUN_TIME)
+    });
+    let outcome = loop {
+        tokio::select! {
+            joined = &mut run => break joined.unwrap_or_else(|e| codemode::RunOutcome {
+                error: Some(format!("the program stopped unexpectedly: {e}")),
+                ..Default::default()
+            }),
+            Some(request) = requests.recv() => {
+                let answer = if !state.core.rate_limiter.check(&caller.rate_key) {
+                    Err("rate limited: too many tool calls this minute".to_string())
+                } else {
+                    let arguments = request.arguments.as_object().cloned();
+                    match tokio::time::timeout_at(
+                        deadline,
+                        execute_tool(state, caller, &request.name, arguments),
+                    )
+                    .await
+                    {
+                        Ok(Ok(result)) => codemode::script_value(&result),
+                        Ok(Err(error)) => Err(rpc_error_text(&error)),
+                        Err(_) => Err(format!(
+                            "stopped after {} s",
+                            codemode::MAX_RUN_TIME.as_secs()
+                        )),
+                    }
+                };
+                let _ = request.reply.send(answer);
+            }
+        }
+    };
+
+    state.metrics.record_tool_call_in(
+        toolsearch::RESERVED_SLUG,
+        if outcome.error.is_none() {
+            ToolCallOutcome::Success
+        } else {
+            ToolCallOutcome::Error
+        },
+    );
+    text_result(id, outcome.to_text(), outcome.error.is_some())
+}
+
+/// An RpcError as one line for a program: the message, and its data if any.
+fn rpc_error_text(error: &RpcError) -> String {
+    match error.data.as_ref().and_then(Value::as_str) {
+        Some(data) => format!("{}: {data}", error.message),
+        None => error.message.clone(),
+    }
 }
 
 /// gateos__call_tool: unwraps {name, arguments} and runs the ordinary
@@ -798,14 +898,13 @@ async fn handle_call_proxy(
 async fn handle_builtin_call(
     state: &AppState,
     caller: &AuthedCaller,
-    id: Option<IdValue>,
     connection: crate::modules::connections::domain::Connection,
     tool_name: String,
     api_key: Option<String>,
     arguments: Option<serde_json::Map<String, Value>>,
     tool_namespace: String,
     span: tracing::Span,
-) -> DispatchResult {
+) -> Result<Value, RpcError> {
     let builtin_error = |error_kind: &'static str, message: String| {
         state
             .metrics
@@ -813,18 +912,15 @@ async fn handle_builtin_call(
         state.metrics.record_tool_error(&tool_namespace, error_kind);
         span.record("outcome", "error");
         span.record("error_kind", error_kind);
-        OutboundResponse::failure(id.clone(), RpcError::tool_execution(message))
+        RpcError::tool_execution(message)
     };
 
     let api_key = match api_key {
         Some(key) => key,
         None => {
-            return DispatchResult::Response(rpc_response(
-                builtin_error(
-                    "credentials_unavailable",
-                    "builtin server requires an API key credential (auth_type bearer)".into(),
-                ),
-                None,
+            return Err(builtin_error(
+                "credentials_unavailable",
+                "builtin server requires an API key credential (auth_type bearer)".into(),
             ));
         }
     };
@@ -880,10 +976,7 @@ async fn handle_builtin_call(
     )
     .await;
     span.record("outcome", if ok { "success" } else { "error" });
-    DispatchResult::Response(rpc_response(
-        OutboundResponse::success(id, result_json),
-        None,
-    ))
+    Ok(result_json)
 }
 
 impl RpcError {

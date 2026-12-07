@@ -5,6 +5,7 @@
 //! 2026-07-28-era clients negotiate down per the spec's server-validation rule.
 
 pub mod clientauth;
+pub mod codemode;
 pub mod handler;
 pub mod interfaces;
 pub mod jsonrpc;

@@ -122,7 +122,7 @@ pub struct App {
     pub detail_scroll: u16,
     pub credentials: Loadable<Vec<GatewayCredential>>,
     pub credential_state: TableState,
-    /// `full` or `search` once loaded (ADR-0009).
+    /// `full`, `search` (ADR-0009) or `code` (ADR-0010) once loaded.
     pub tool_exposure: Option<String>,
     pub activity: Loadable<Vec<AuditEvent>>,
     pub activity_state: TableState,
@@ -201,11 +201,12 @@ impl App {
         self.spawn(|c| async move { Reply::Settings(c.gateway_settings().await) });
     }
 
-    /// Flips tool exposure between `full` and `search`.
+    /// Cycles tool exposure: `full`, then `search`, then `code`.
     fn toggle_tool_exposure(&mut self) {
         let next = match self.tool_exposure.as_deref() {
             Some("full") => "search",
-            Some("search") => "full",
+            Some("search") => "code",
+            Some("code") => "full",
             _ => return,
         };
         self.spawn(move |c| async move { Reply::SettingsSaved(c.set_tool_exposure(next).await) });

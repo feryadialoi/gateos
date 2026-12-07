@@ -138,7 +138,7 @@ export interface paths {
         get: operations["getGatewaySettings"];
         /**
          * Update the caller's gateway settings
-         * @description tool_exposure=full lists every tool on /mcp tools/list. tool_exposure=search lists only gateos__search_tools and gateos__call_tool, so a large catalog does not fill the agent's context window.
+         * @description tool_exposure=full lists every tool on /mcp tools/list. tool_exposure=search lists only gateos__search_tools and gateos__call_tool, so a large catalog does not fill the agent's context window. tool_exposure=code lists only gateos__search_tools and gateos__run_code, which runs a JavaScript program that calls the tools and returns only its result (ADR-0010).
          */
         put: operations["updateGatewaySettings"];
         post?: never;
@@ -632,7 +632,7 @@ export interface components {
              * @default full
              * @enum {string}
              */
-            tool_exposure: "full" | "search";
+            tool_exposure: "full" | "search" | "code";
         };
         GatewayCredential: {
             /** Format: uuid */

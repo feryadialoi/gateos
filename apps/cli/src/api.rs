@@ -149,7 +149,7 @@ struct ErrorDetail {
     message: String,
 }
 
-/// Per-user gateway settings (ADR-0009). `tool_exposure` is `full` or `search`.
+/// Per-user gateway settings (ADR-0009). `tool_exposure` is `full`, `search` or `code` (ADR-0010).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GatewaySettings {
     pub tool_exposure: String,

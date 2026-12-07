@@ -489,3 +489,205 @@ async fn search_mode_exposes_meta_tools_and_proxies_calls() {
     assert!(names.contains(&"stub-upstream__sum"));
     assert!(!names.contains(&"gateos__search_tools"));
 }
+
+#[tokio::test]
+async fn code_mode_runs_programs_through_the_callers_tools() {
+    let Some(db_url) = test_database_url() else {
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        return;
+    };
+    let _stub_started = spawn_stub().await;
+    let state = app_state(&db_url).await;
+    let tag = unique();
+
+    let alice = provision_user(&state.pool, &format!("cm-{tag}@test.local")).await;
+    let bob = provision_user(&state.pool, &format!("cm-bob-{tag}@test.local")).await;
+    let connection = state
+        .connections
+        .create(
+            alice,
+            connection_input("Stub Upstream", &stub_url(), "none", None),
+        )
+        .await
+        .expect("alice connection");
+    let connection_id: uuid::Uuid = connection["id"]
+        .as_str()
+        .and_then(|id| id.parse().ok())
+        .expect("connection id");
+    state
+        .connections
+        .create(bob, connection_input("Bob Stub", &stub_url(), "none", None))
+        .await
+        .expect("bob connection");
+
+    let cookie = browser_session(&state, alice).await;
+    let settings_headers = [
+        ("Cookie", cookie.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let (status, body) = send(
+        &state,
+        "PUT",
+        "/api/v1/me/gateway-settings",
+        &settings_headers,
+        Some(r#"{"tool_exposure":"code"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["tool_exposure"], "code");
+
+    let (_, token) = state
+        .gateway_credentials
+        .create(alice, "cm", None)
+        .await
+        .expect("credential");
+    let auth = format!("Bearer {token}");
+    let (_, _, session) = post_mcp(
+        &state,
+        &[("Authorization", auth.as_str())],
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+    )
+    .await;
+    let session = session.expect("session id");
+    let headers = [
+        ("Authorization", auth.as_str()),
+        ("Mcp-Session-Id", session.as_str()),
+        ("Content-Type", "application/json"),
+    ];
+    let call = |id: u32, name: &str, arguments: serde_json::Value| {
+        serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": { "name": name, "arguments": arguments }
+        })
+        .to_string()
+    };
+
+    // 1. tools/list returns search and run_code.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+    )
+    .await;
+    let names: Vec<&str> = response["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["gateos__search_tools", "gateos__run_code"]);
+
+    // 2. Search answers with a TypeScript declaration.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        &call(
+            3,
+            "gateos__search_tools",
+            serde_json::json!({ "query": "sum" }),
+        ),
+    )
+    .await;
+    let text = response["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        text.contains(r#"tools["stub-upstream"].sum(args: "#),
+        "got {text}"
+    );
+
+    // 3. A program calls two tools and returns only the combined result.
+    let audit_before = audit_count(&state.pool, connection_id).await;
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        &call(
+            4,
+            "gateos__run_code",
+            serde_json::json!({ "code": "const a = await tools['stub-upstream'].sum({ a: 40, b: 2 });\n\
+                      const b = await tools['stub-upstream'].sum({ a: a, b: 8 });\n\
+                      console.log('first', a);\n\
+                      return { a, b };" }),
+        ),
+    )
+    .await;
+    assert_eq!(response["result"]["isError"], false, "{response}");
+    let run = tool_text(&response);
+    assert_eq!(run["result"], serde_json::json!({ "a": 42, "b": 50 }));
+    assert_eq!(run["tool_calls"], 2);
+    assert_eq!(run["logs"], "first 42\n");
+    // Each inner call is audited like a direct call.
+    assert_eq!(
+        audit_count(&state.pool, connection_id).await,
+        audit_before + 2
+    );
+
+    // 4. Bob's tools are out of reach.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        &call(
+            5,
+            "gateos__run_code",
+            serde_json::json!({ "code": "return await tools['bob-stub'].sum({ a: 1, b: 1 });" }),
+        ),
+    )
+    .await;
+    assert_eq!(response["result"]["isError"], true);
+    let run = tool_text(&response);
+    assert!(
+        run["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("unknown tool"),
+        "{run}"
+    );
+
+    // 5. call_tool refuses to wrap run_code.
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        &call(
+            6,
+            "gateos__call_tool",
+            serde_json::json!({ "name": "gateos__run_code", "arguments": { "code": "return 1" } }),
+        ),
+    )
+    .await;
+    assert_eq!(response["result"]["isError"], true);
+
+    // 6. Back to full: the whole catalog again.
+    let (status, _) = send(
+        &state,
+        "PUT",
+        "/api/v1/me/gateway-settings",
+        &settings_headers,
+        Some(r#"{"tool_exposure":"full"}"#),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, response, _) = post_mcp(
+        &state,
+        &headers,
+        r#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#,
+    )
+    .await;
+    let names: Vec<&str> = response["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(names.contains(&"stub-upstream__sum"));
+    assert!(!names.contains(&"gateos__run_code"));
+}
+
+async fn audit_count(pool: &sqlx::PgPool, connection_id: uuid::Uuid) -> i64 {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'gateway.tool_executed' AND resource_id = $1",
+    )
+    .bind(connection_id)
+    .fetch_one(pool)
+    .await
+    .expect("audit count")
+}
