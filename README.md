@@ -1,12 +1,37 @@
-# GateOS
+<div align="center">
+
+# 🛡️ GateOS
+
+**One secure MCP gateway for every user: bring your own MCP servers, use their tools from any MCP client.**
 
 [![deploy](https://github.com/feryadialoi/gateos/actions/workflows/deploy.yml/badge.svg?branch=main)](https://github.com/feryadialoi/gateos/actions/workflows/deploy.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Rust 2024](https://img.shields.io/badge/rust-2024-b7410e?logo=rust)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-black?logo=nextdotjs)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-336791?logo=postgresql&logoColor=white)
+![MCP gateway](https://img.shields.io/badge/MCP-gateway-8a63d2)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Multi-user, secure MCP (Model Context Protocol) gateway and management platform.
-Sign in with Google, register your own upstream MCP servers, and consume your
-authorized tools through a single gateway endpoint from any MCP client, with
-strict per-user isolation.
+[Why GateOS](#-why-gateos) · [How it fits](#-how-it-fits) · [Quick start](#-quick-start) · [Using the gateway](#-using-the-gateway) · [Terminal UI](#-terminal-ui) · [Security](#-security)
+
+</div>
+
+## ✨ Why GateOS
+
+Sign in with Google, register your own upstream MCP servers, and consume your authorized
+tools through a single gateway endpoint from any MCP client, with strict per-user isolation.
+
+| Capability | What you get |
+|---|---|
+| 🔐 **Google sign-in** | Full OIDC validation with state and PKCE, HttpOnly server-side sessions you can revoke (ADR-0002) |
+| 🔌 **Bring your own servers** | Register any Streamable HTTP MCP server, test it, and see its tools, resources and prompts; provider OAuth (Notion) refreshes on its own |
+| 🚪 **One endpoint** | Every authorized tool behind `/mcp`, namespaced per connection as `{connection-slug}__{tool}` |
+| 🔎 **Tool search mode** | Large catalogs collapse to `gateos__search_tools` and `gateos__call_tool`, so they do not flood the agent's context (ADR-0009) |
+| 🎟️ **Two ways to connect a client** | Static `go_` gateway tokens, or OAuth 2.1 grants issued after browser consent on your Google session |
+| 👥 **Per-user isolation** | Every query is scoped to its owner, checked by cross-user integration tests (ADR-0004) |
+| 🧾 **Audit and tracing** | An activity log of what ran, and OpenTelemetry traces from HTTP request to upstream call when one env var is set (ADR-0006) |
+| 🖥️ **Web and terminal** | A Next.js management UI and a `gateos tui` terminal client with browser loopback login (ADR-0008) |
+
+## 🧭 How it fits
 
 ```text
 Browser (Next.js) ── management API ──┐
@@ -15,15 +40,15 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
                                                     └──> Upstream MCP servers
 ```
 
-## Layout
+| Path | What it is |
+|---|---|
+| `apps/server` | Rust backend (Axum, SQLx, PostgreSQL) |
+| `apps/web` | Next.js frontend |
+| `apps/cli` | `gateos` client with a terminal UI (ratatui) over the management API |
+| `docs/` | Architecture, ADRs, OpenAPI contract, deployment and development guides |
+| `e2e/` | Playwright end-to-end suite |
 
-- `apps/server` — Rust backend (Axum, SQLx, PostgreSQL)
-- `apps/web` — Next.js frontend
-- `apps/cli`: `gateos` client with a terminal UI (ratatui) over the management API
-- `docs/` — architecture, ADRs, OpenAPI contract, deployment and development guides
-- `e2e/` — Playwright end-to-end suite
-
-## Quick start
+## 🚀 Quick start
 
 ```bash
 docker compose up -d postgres              # PostgreSQL on host port 15432
@@ -37,7 +62,7 @@ Google SSO: set `GATEOS_GOOGLE_CLIENT_ID` / `GATEOS_GOOGLE_CLIENT_SECRET`
 
 Production deployment: `docs/deployment.md`.
 
-## Terminal UI
+## 💻 Terminal UI
 
 ```bash
 cd apps/cli && cargo install --path .     # installs the `gateos` binary
@@ -48,7 +73,7 @@ gateos tui                                 # dashboard, connections, explorer, g
 `--server` / `GATEOS_URL` picks the web origin (default `http://127.0.0.1:4300`).
 Login flow: ADR-0008.
 
-## Using the gateway
+## 🤖 Using the gateway
 
 Create a credential in the web UI (`/gateway`), then point your MCP client at it:
 
@@ -69,7 +94,7 @@ Large catalogs: set Tool exposure to **Tool search** on `/gateway` (or `m` in th
 TUI Gateway tab). `tools/list` then returns only `gateos__search_tools` and
 `gateos__call_tool` (ADR-0009).
 
-## Quality gates
+## ✅ Quality gates
 
 ```bash
 cd apps/server && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test
@@ -80,8 +105,12 @@ cd e2e && npx playwright test
 
 Integration tests need `GATEOS_TEST_DATABASE_URL`; see `docs/development.md`.
 
-## Security
+## 🔒 Security
 
 Upstream credentials are AES-256-GCM encrypted at rest; gateway tokens are
 revocable and stored as hashes. Full model: `docs/architecture/security-model.md`
 and `docs/architecture/threat-model.md`.
+
+## 📄 License
+
+[MIT](LICENSE)
