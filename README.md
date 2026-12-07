@@ -1,5 +1,7 @@
 # GateOS
 
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Multi-user, secure MCP (Model Context Protocol) gateway and management platform.
 Sign in with Google, register your own upstream MCP servers, and consume your
 authorized tools through a single gateway endpoint from any MCP client, with
