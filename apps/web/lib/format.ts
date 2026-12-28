@@ -29,18 +29,19 @@ export function relativeTime(iso: string | null | undefined): string {
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "never";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "unknown";
   return d.toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   });
 }
 
-export function truncate(text: string, max = 90): string {
-  if (text.length <= max) return text;
-  return `${text.slice(0, max - 1).trimEnd()}…`;
+/** Up to two letters for an avatar. Empty when there is no name. */
+export function initials(name: string | null | undefined): string {
+  const words = (name ?? "").split(/\s+/).filter(Boolean);
+  return words.slice(0, 2).map((word) => [...word][0]).join("").toUpperCase();
 }
 
 export function errorMessage(error: unknown): string {

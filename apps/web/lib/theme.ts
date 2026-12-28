@@ -11,8 +11,9 @@ function subscribe(onChange: () => void) {
 }
 
 /**
- * The `dark` class on <html> is the source of truth. The inline script in the
- * root layout sets it before first paint: saved preference, otherwise system.
+ * The `dark` or `light` class on <html> is the source of truth. The inline script
+ * in the root layout sets it before first paint: saved preference, otherwise
+ * system. DesignOS needs `light` too: without a class it follows the system.
  */
 function readTheme(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
@@ -24,6 +25,7 @@ export function useTheme(): Theme {
 
 function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.classList.toggle("light", theme === "light");
   window.dispatchEvent(new Event(THEME_EVENT));
 }
 

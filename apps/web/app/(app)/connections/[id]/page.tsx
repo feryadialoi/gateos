@@ -1,8 +1,13 @@
 import type { Metadata } from "next";
+import { FreshOnReturn } from "@/components/fresh-on-return";
 import { ConnectionDetail } from "./connection-detail";
 
 export const metadata: Metadata = { title: "Connection" };
 
 export default function Page() {
-  return <ConnectionDetail />;
+  return (
+    <FreshOnReturn>
+      <ConnectionDetail />
+    </FreshOnReturn>
+  );
 }

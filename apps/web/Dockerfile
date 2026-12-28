@@ -3,6 +3,8 @@ FROM node:26-alpine AS builder
 WORKDIR /app
 
 COPY apps/web/package.json apps/web/package-lock.json* ./
+# DesignOS, the shared UI library, installs from this folder.
+COPY apps/web/vendor/ ./vendor/
 RUN npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund
 
 COPY apps/web/ ./

@@ -1,7 +1,7 @@
+import { Button, Code } from "designos";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Wordmark } from "@/components/layout/wordmark";
-import { LinkButton } from "@/components/ui/button";
+import { PublicHeader } from "@/components/layout/public-page";
 
 export const metadata: Metadata = {
   title: "Manual of operation",
@@ -16,12 +16,12 @@ const clientConfig = `{
   }
 }`;
 
-const inlineLink = "text-accent underline-offset-2 hover:underline";
+const inlineLink = "ds-link";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-3">
-      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+    <section className="ds-panel space-y-3 sm:p-6!">
+      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <div className="space-y-3 text-sm leading-relaxed text-muted">{children}</div>
     </section>
   );
@@ -30,20 +30,15 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function ManualOfOperationPage() {
   return (
     <div className="flex min-h-dvh flex-col">
-      <header className="border-b border-line">
-        <div className="mx-auto flex h-14 w-full max-w-3xl items-center justify-between px-4 lg:px-8">
-          <Link href="/" aria-label="GateOS home">
-            <Wordmark size="sm" />
-          </Link>
-          <LinkButton href="/dashboard" size="sm">
-            Open GateOS
-          </LinkButton>
-        </div>
-      </header>
+      <PublicHeader width="max-w-3xl">
+        <Button asChild size="sm" variant="primary">
+          <Link href="/dashboard">Open GateOS</Link>
+        </Button>
+      </PublicHeader>
 
-      <main className="mx-auto w-full max-w-3xl flex-1 space-y-10 px-4 py-10 lg:px-8">
-        <div className="space-y-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Manual of operation</h1>
+      <main className="mx-auto w-full max-w-3xl flex-1 space-y-3.5 px-4 py-10 lg:px-8">
+        <div className="mb-8 space-y-2">
+          <h1 className="text-3xl font-semibold tracking-tight">Manual of operation</h1>
           <p className="text-sm leading-relaxed text-muted">
             Connect your MCP servers to GateOS, then reach their tools from any MCP
             client through one endpoint. Your connections and credentials belong to
@@ -78,9 +73,7 @@ export default function ManualOfOperationPage() {
             page. The token is shown once, so copy it right away. The same page shows your
             exact endpoint URL.
           </p>
-          <pre className="overflow-x-auto rounded-md border border-line bg-raised p-3 font-mono text-xs text-fg">
-            {clientConfig}
-          </pre>
+          <Code>{clientConfig}</Code>
           <p>
             Clients that support OAuth can sign in through your account instead: point
             them at the endpoint without a token. They then appear under Connected apps on

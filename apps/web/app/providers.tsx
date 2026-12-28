@@ -32,7 +32,24 @@ function ThemeSync() {
 
   useEffect(() => followSystemTheme(), []);
 
-  return <Toaster theme={theme} position="bottom-right" />;
+  return (
+    <Toaster
+      theme={theme}
+      position="bottom-right"
+      closeButton
+      // On small screens the rail is a bar at the bottom; toasts sit above it.
+      mobileOffset={{ bottom: 80 }}
+      style={
+        {
+          "--normal-bg": "var(--ds-card)",
+          "--normal-text": "var(--ds-fg)",
+          "--normal-border": "var(--ds-line-strong)",
+          "--border-radius": "14px",
+          fontFamily: "var(--ds-font)",
+        } as React.CSSProperties
+      }
+    />
+  );
 }
 
 export function Providers({ children }: { children: React.ReactNode }) {

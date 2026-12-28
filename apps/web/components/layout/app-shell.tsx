@@ -1,14 +1,23 @@
 "use client";
 
+import { AppShell as Frame, ErrorAlert, PageSpinner, Rail } from "designos";
+import { Cable, Compass, LayoutGrid, Network, ScrollText, Settings } from "lucide-react";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { Topbar } from "@/components/layout/topbar";
+import { GateMark } from "@/components/layout/wordmark";
 import { ApiError } from "@/lib/api/client";
 import { useMe } from "@/lib/queries";
-import { Sidebar } from "@/components/layout/sidebar";
-import { Header } from "@/components/layout/header";
-import { InlineAlert } from "@/components/ui/inline-alert";
-import { PageSpinner } from "@/components/ui/spinner";
-import { TooltipProvider } from "@/components/ui/tooltip";
+
+const pages = [
+  { label: "Overview", href: "/dashboard", icon: LayoutGrid },
+  { label: "Connections", href: "/connections", icon: Network },
+  { label: "Gateway", href: "/gateway", icon: Cable },
+  { label: "Explorer", href: "/explorer", icon: Compass },
+  { label: "Activity", href: "/activity", icon: ScrollText },
+];
+const endPages = [{ label: "Settings", href: "/settings", icon: Settings }];
 
 /**
  * Authenticated shell. 401 from /api/v1/me → /login?next=<current path>,
@@ -22,58 +31,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!unauthorized) return;
     const next = `${window.location.pathname}${window.location.search}`;
-    const target = next.startsWith("/")
-      ? `/login?next=${encodeURIComponent(next)}`
-      : "/login";
-    router.replace(target);
+    router.replace(`/login?next=${encodeURIComponent(next)}`);
   }, [unauthorized, router]);
 
   if (status === "pending") {
     return (
-      <div className="flex min-h-dvh items-center justify-center">
+      <div className="grid min-h-dvh place-items-center">
         <PageSpinner label="Checking session" />
-      </div>
-    );
-  }
-
-  if (unauthorized) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center p-6">
-        <InlineAlert
-          title="Session expired"
-          message="You need to sign in to continue."
-          onRetry={() => void refetch()}
-          retrying={isRefetching}
-          className="max-w-md"
-        />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="flex min-h-dvh items-center justify-center p-6">
-        <InlineAlert
-          message={error.message}
+      <div className="grid min-h-dvh place-items-center p-6">
+        <ErrorAlert
+          title={unauthorized ? "Session expired" : undefined}
+          message={unauthorized ? "Sign in again to continue." : error.message}
           onRetry={() => void refetch()}
           retrying={isRefetching}
-          className="max-w-md"
+          className="w-full max-w-md"
         />
       </div>
     );
   }
 
+  return <SignedInFrame>{children}</SignedInFrame>;
+}
+
+/** Reads the path only after sign-in, so the prerendered shell does not depend on the URL. */
+function SignedInFrame({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const withActive =(items: typeof pages) =>
+    items.map((item) => ({
+      ...item,
+      active: pathname === item.href || pathname.startsWith(`${item.href}/`),
+    }));
+
   return (
-    <TooltipProvider>
-      <div className="flex min-h-dvh">
-        <Sidebar />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <Header />
-          <main className="flex-1 px-4 py-6 lg:px-8">
-            <div className="mx-auto w-full max-w-5xl">{children}</div>
-          </main>
-        </div>
-      </div>
-    </TooltipProvider>
+    <Frame
+      rail={
+        <Rail
+          brand={{ href: "/dashboard", label: "GateOS", mark: <GateMark /> }}
+          items={withActive(pages)}
+          endItems={withActive(endPages)}
+          linkAs={Link}
+          storageKey="gateos:rail"
+        />
+      }
+      topbar={<Topbar />}
+    >
+      {children}
+    </Frame>
   );
 }

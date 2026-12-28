@@ -33,11 +33,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         {/* Apply the saved preference, otherwise the system theme, before first paint */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.classList.toggle('dark',t==='dark')})()`,
+            __html: `(function(){var t;try{t=localStorage.getItem('theme')}catch(e){}if(t!=='dark'&&t!=='light'){t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.classList.add(t)})()`,
           }}
         />
       </head>
-      <body className="min-h-full flex flex-col">
+      <body className="ds-body min-h-full">
         <Providers>{children}</Providers>
       </body>
     </html>

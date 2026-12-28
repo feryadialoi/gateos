@@ -1,49 +1,48 @@
 "use client";
 
-import Link from "next/link";
 import {
-  ArrowRight,
-  CircleCheck,
-  Cable,
-  Circle,
-  KeyRound,
-  Network,
-  Plus,
-  ScrollText,
-  Wrench,
-} from "lucide-react";
-import { relativeTime, truncate } from "@/lib/format";
-import { errorMessage } from "@/lib/format";
+  AreaChart,
+  Badge,
+  Button,
+  Chip,
+  CopyButton,
+  ErrorAlert,
+  Item,
+  List,
+  PageHeader,
+  PageSpinner,
+  Panel,
+  Pill,
+  Skeleton,
+} from "designos";
+import { CircleCheck, KeyRound, Plus } from "lucide-react";
+import Link from "next/link";
+import { ConnectionTile } from "@/components/brand-icon";
+import { ConnectionStatus } from "@/components/connection-status";
+import { activityFailed, activityLabel, useActivitySubject } from "@/lib/activity";
+import { ToolCount } from "@/components/tool-count";
+import { activityHistory } from "@/lib/activity-history";
+import type { Connection, ToolExposure } from "@/lib/api/types";
+import { errorMessage, relativeTime } from "@/lib/format";
+import { mcpEndpoint } from "@/lib/mcp-endpoint";
 import {
   useActivity,
   useConnections,
   useGatewayCredentials,
-  useTools,
+  useGatewaySettings,
 } from "@/lib/queries";
-import { ButtonLink } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { InlineAlert } from "@/components/ui/inline-alert";
-import { PageSpinner } from "@/components/ui/spinner";
-import { Skeleton } from "@/components/ui/skeleton";
+
+const SHOWN = 5;
 
 export function DashboardPage() {
   const connections = useConnections();
-  const tools = useTools();
-  const credentials = useGatewayCredentials();
-  const activity = useActivity({ limit: 50 });
 
-  const connectionsData = connections.data ?? [];
-  const activeCredentials = (credentials.data ?? []).filter((c) => !c.revoked);
-  const allEvents = activity.data?.pages.flatMap((page) => page.items) ?? [];
-  const activityItems = allEvents.slice(0, 5);
-
-  if (connections.isPending) {
-    return <PageSpinner label="Loading overview" />;
-  }
+  if (connections.isPending) return <PageSpinner label="Loading overview" />;
 
   if (connections.isError) {
     return (
-      <InlineAlert
+      <ErrorAlert
+        title="Could not load the overview"
         message={errorMessage(connections.error)}
         onRetry={() => void connections.refetch()}
         retrying={connections.isRefetching}
@@ -51,251 +50,281 @@ export function DashboardPage() {
     );
   }
 
-  const noConnections = connectionsData.length === 0;
+  const items = connections.data;
 
   return (
-    <div className="space-y-6">
-      <p className="text-[13px] text-muted">
-        Everything reachable through your gateway, at a glance.
-      </p>
+    <>
+      <PageHeader
+        title="Overview"
+        description="Everything reachable through your gateway."
+        // Without connections, the setup steps below hold these two actions.
+        actions={
+          items.length === 0 ? null : (
+            <>
+              <Button asChild>
+                <Link href="/gateway?create=1">
+                  <KeyRound aria-hidden />
+                  Create credential
+                </Link>
+              </Button>
+              <Button asChild variant="primary">
+                <Link href="/connections/new">
+                  <Plus aria-hidden />
+                  Add connection
+                </Link>
+              </Button>
+            </>
+          )
+        }
+      />
 
-      {noConnections ? <SetupChecklist /> : null}
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          href="/connections"
-          icon={Network}
-          label="Connections"
-          value={connectionsData.length}
-          detail={`${connectionsData.filter((c) => c.enabled).length} enabled`}
-          loading={connections.isPending}
-        />
-        <StatCard
-          href="/explorer"
-          icon={Wrench}
-          label="Tools available"
-          value={tools.data?.length ?? 0}
-          detail="namespaced for clients"
-          loading={tools.isPending}
-        />
-        <StatCard
-          href="/gateway"
-          icon={KeyRound}
-          label="Gateway credentials"
-          value={activeCredentials.length}
-          detail="active keys"
-          loading={credentials.isPending}
-        />
-        <StatCard
-          href="/activity"
-          icon={ScrollText}
-          label="Recent events"
-          value={allEvents.length}
-          detail="latest 5 shown below"
-          loading={activity.isPending}
-        />
+      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+        {items.length === 0 ? (
+          <SetupPanel />
+        ) : (
+          <>
+            <ConnectionsPanel items={items} />
+            <HistoryPanel />
+          </>
+        )}
+        <ActivityPanel />
+        <EndpointPanel />
       </div>
+    </>
+  );
+}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        {/* Quick actions */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Quick actions</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-2 pb-5">
-            <QuickAction
-              href="/connections/new"
-              icon={Plus}
-              title="Add connection"
-              description="Point the gateway at a new MCP server."
-            />
-            <QuickAction
-              href="/gateway"
-              icon={Cable}
-              title="Create gateway credential"
-              description="Mint a Bearer key for an MCP client."
-            />
-          </CardContent>
-        </Card>
+function SeeAll({ href, label }: { href: string; label: string }) {
+  return (
+    <Pill asChild>
+      <Link href={href} aria-label={label}>
+        See all
+      </Link>
+    </Pill>
+  );
+}
 
-        {/* Recent activity */}
-        <Card>
-          <CardHeader className="flex-row items-center justify-between">
-            <CardTitle>Recent activity</CardTitle>
-            <Link
-              href="/activity"
-              className="inline-flex items-center gap-1 text-xs text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-            >
-              View all
-              <ArrowRight className="size-3" aria-hidden />
-            </Link>
-          </CardHeader>
-          <CardContent className="pb-5">
-            {activity.isPending ? (
-              <div className="space-y-3">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-3">
-                    <Skeleton className="size-7 rounded-md" />
-                    <div className="flex-1 space-y-1.5">
-                      <Skeleton className="h-3 w-40" />
-                      <Skeleton className="h-2.5 w-24" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : activityItems.length === 0 ? (
-              <p className="py-4 text-center text-[13px] text-subtle">
-                No activity yet — actions will appear here.
-              </p>
-            ) : (
-              <ul className="space-y-1">
-                {activityItems.map((event) => (
-                  <li
-                    key={event.id}
-                    className="flex items-baseline justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-raised/60"
-                  >
-                    <span className="min-w-0">
-                      <span className="font-mono text-xs text-fg">{event.action}</span>
-                      <span className="ml-2 text-xs text-subtle">
-                        {describeEvent(event)}
-                      </span>
-                    </span>
-                    <time
-                      className="tnum shrink-0 text-xs text-subtle"
-                      dateTime={event.created_at}
-                    >
-                      {relativeTime(event.created_at)}
-                    </time>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+function Rows() {
+  return (
+    <div className="grid gap-1.5" aria-busy>
+      {Array.from({ length: 3 }, (_, i) => (
+        <Skeleton key={i} className="h-12" />
+      ))}
     </div>
   );
 }
 
-function describeEvent(event: {
-  action: string;
-  resource_type?: string | null;
-  detail?: Record<string, unknown>;
-}): string {
-  const detail = event.detail ?? {};
-  const name =
-    (detail.connection_name as string | undefined) ??
-    (detail.name as string | undefined) ??
-    (detail.gateway_tool_name as string | undefined);
-  if (name) return truncate(name, 40);
-  if (event.resource_type) return event.resource_type;
-  return "";
-}
-
-function StatCard({
-  href,
-  icon: Icon,
-  label,
-  value,
-  detail,
-  loading,
-}: {
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value?: number;
-  detail: string;
-  loading?: boolean;
-}) {
+function ConnectionsPanel({ items }: { items: Connection[] }) {
   return (
-    <Link
-      href={href}
-      className="group rounded-lg border border-line bg-surface px-4 py-3.5 transition-colors hover:border-fg/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    <Panel
+      title="Connections"
+      description={items.length > SHOWN ? `${SHOWN} of ${items.length}` : undefined}
+      actions={<SeeAll href="/connections" label="See all connections" />}
     >
-      <div className="flex items-center gap-2 text-[13px] text-muted">
-        <Icon className="size-3.5 text-subtle" aria-hidden />
-        {label}
-      </div>
-      <div className="mt-2 flex items-baseline gap-2">
-        {loading || value === undefined ? (
-          <Skeleton className="h-7 w-12" />
-        ) : (
-          <span className="tnum text-2xl font-semibold tracking-tight">{value}</span>
-        )}
-        <span className="text-xs text-subtle opacity-0 transition-opacity group-hover:opacity-100">
-          {detail}
-        </span>
-      </div>
-    </Link>
+      <List>
+        {items.slice(0, SHOWN).map((conn) => (
+          <Item
+            key={conn.id}
+            link
+            media={<ConnectionTile url={conn.server_url} />}
+            title={
+              <>
+                <Link href={`/connections/${conn.id}`} className="ds-item-link">
+                  {conn.display_name}
+                </Link>
+                <ConnectionStatus connection={conn} />
+              </>
+            }
+            description={conn.server_url}
+            end={<ToolCount connection={conn} />}
+          />
+        ))}
+      </List>
+    </Panel>
   );
 }
 
-function QuickAction({
-  href,
-  icon: Icon,
-  title,
-  description,
-}: {
-  href: string;
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  description: string;
-}) {
+/** The most the API gives at once. Both activity panels read this one page. */
+const ACTIVITY_PAGE = { limit: 100 };
+
+function HistoryPanel() {
+  const activity = useActivity(ACTIVITY_PAGE);
+  const page = activity.data?.pages[0];
+  const history = page ? activityHistory(page.items, Boolean(page.next_cursor), activity.dataUpdatedAt) : null;
+
   return (
-    <Link
-      href={href}
-      className="flex items-center gap-3 rounded-md border border-line px-3 py-2.5 transition-colors hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+    <Panel
+      title="Activity"
+      description={
+        history
+          ? `${history.total} ${history.total === 1 ? "event" : "events"} in the last ${history.period}, per ${history.per}`
+          : undefined
+      }
     >
-      <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft">
-        <Icon className="size-4 text-accent" aria-hidden />
-      </div>
-      <div className="min-w-0">
-        <p className="text-[13px] font-medium">{title}</p>
-        <p className="truncate text-xs text-subtle">{description}</p>
-      </div>
-      <ArrowRight className="ml-auto size-3.5 text-subtle" aria-hidden />
-    </Link>
+      {activity.isError ? (
+        <ErrorAlert
+          title="Could not load activity"
+          message={errorMessage(activity.error)}
+          onRetry={() => void activity.refetch()}
+          retrying={activity.isRefetching}
+        />
+      ) : !page ? (
+        <Skeleton className="h-60" />
+      ) : history ? (
+        <AreaChart data={history.points} label={`Events per ${history.per}`} unit="events" />
+      ) : (
+        <p className="py-6 text-center text-[13px] text-muted">
+          More than {page.items.length} events in the last hour, too many to draw here. The Activity page lists them all.
+        </p>
+      )}
+    </Panel>
   );
 }
 
-function SetupChecklist() {
+function ActivityPanel() {
+  const subjectOf = useActivitySubject();
+  const activity = useActivity(ACTIVITY_PAGE);
+  const events = activity.data?.pages[0]?.items.slice(0, SHOWN) ?? [];
+
   return (
-    <Card className="border-accent/25">
-      <CardHeader>
-        <CardTitle>Get started</CardTitle>
-      </CardHeader>
-      <CardContent className="pb-5">
-        <ol className="space-y-2.5">
-          <li className="flex items-center gap-2.5 text-[13px]">
-            <CircleCheck className="size-4 text-success" aria-hidden />
-            <span className="text-muted">
-              <strong className="font-medium text-fg">Account created.</strong>{" "}
-              You are signed in with your Google account.
-            </span>
-          </li>
-          <li className="flex items-center gap-2.5 text-[13px]">
-            <Circle className="size-4 text-subtle" aria-hidden />
-            <span className="text-muted">
-              <strong className="font-medium text-fg">Add a connection.</strong>{" "}
-              Register an MCP server so its tools can be discovered.
-            </span>
-            <ButtonLink href="/connections/new" size="sm" className="ml-auto">
-              Add connection
-            </ButtonLink>
-          </li>
-          <li className="flex items-center gap-2.5 text-[13px]">
-            <Circle className="size-4 text-subtle" aria-hidden />
-            <span className="text-muted">
-              <strong className="font-medium text-fg">Mint a credential.</strong>{" "}
-              Give your MCP client a gateway key.
-            </span>
-            <ButtonLink href="/gateway" variant="secondary" size="sm" className="ml-auto">
-              Open gateway
-            </ButtonLink>
-          </li>
-        </ol>
-      </CardContent>
-    </Card>
+    <Panel title="Recent activity" actions={<SeeAll href="/activity" label="See all activity" />}>
+      {activity.isError ? (
+        <ErrorAlert
+          title="Could not load activity"
+          message={errorMessage(activity.error)}
+          onRetry={() => void activity.refetch()}
+          retrying={activity.isRefetching}
+        />
+      ) : activity.isPending ? (
+        <Rows />
+      ) : events.length === 0 ? (
+        <p className="py-6 text-center text-[13px] text-muted">
+          Nothing yet. Sign-ins, changes and tool calls appear here.
+        </p>
+      ) : (
+        <List>
+          {events.map((event) => {
+            const subject = subjectOf(event);
+            return (
+              <Item
+                key={event.id}
+                title={
+                  <>
+                    {activityLabel(event.action)}
+                    {subject ? <Chip>{subject}</Chip> : null}
+                    {activityFailed(event) ? <Badge tone="bad">Failed</Badge> : null}
+                  </>
+                }
+                end={
+                  <time className="text-xs text-subtle" dateTime={event.created_at}>
+                    {relativeTime(event.created_at)}
+                  </time>
+                }
+              />
+            );
+          })}
+        </List>
+      )}
+    </Panel>
+  );
+}
+
+const EXPOSURE_LABEL: Record<ToolExposure, string> = {
+  full: "Full tool list",
+  search: "Tool search",
+  code: "Code mode",
+};
+
+function EndpointPanel() {
+  const credentials = useGatewayCredentials();
+  const exposure = useGatewaySettings().data?.tool_exposure;
+  const active = (credentials.data ?? []).filter((c) => !c.revoked);
+
+  return (
+    <Panel
+      title="Gateway endpoint"
+      description="Point your MCP client here"
+      actions={exposure ? <Badge tone="info">{EXPOSURE_LABEL[exposure]}</Badge> : null}
+    >
+      <List>
+        <Item
+          title={<span className="font-mono text-[13px]">{mcpEndpoint()}</span>}
+          end={<CopyButton look="text" value={mcpEndpoint()} label="Copy URL" />}
+        />
+        {active.slice(0, 3).map((cred) => (
+          <Item
+            key={cred.id}
+            title={cred.name}
+            description={cred.last_used_at ? `Last used ${relativeTime(cred.last_used_at)}` : "Never used"}
+            end={<Chip>{cred.token_prefix}</Chip>}
+          />
+        ))}
+      </List>
+      {credentials.isPending ? (
+        <Skeleton className="mt-1.5 h-14" />
+      ) : credentials.isError ? (
+        <ErrorAlert
+          className="mt-1.5"
+          title="Could not load credentials"
+          message={errorMessage(credentials.error)}
+          onRetry={() => void credentials.refetch()}
+          retrying={credentials.isRefetching}
+        />
+      ) : active.length === 0 ? (
+        <p className="mt-3 text-[13px] text-muted">
+          No active credential yet. A client needs one, or it can sign in with OAuth.
+        </p>
+      ) : active.length > 3 ? (
+        <p className="mt-3 text-[13px] text-muted">
+          And {active.length - 3} more on the{" "}
+          <Link href="/gateway" className="ds-link">
+            Gateway page
+          </Link>
+          .
+        </p>
+      ) : null}
+    </Panel>
+  );
+}
+
+function SetupPanel() {
+  return (
+    <Panel title="Get started" description="Two steps until your client can use tools" className="lg:col-span-2">
+      <List>
+        <Item
+          media={<CircleCheck className="size-5 text-success" aria-hidden />}
+          title="Account created"
+          description="You are signed in with your Google account."
+        />
+        <Item
+          media={<Step>1</Step>}
+          title="Add a connection"
+          description="Register an MCP server. GateOS then finds its tools."
+          end={
+            <Button asChild variant="primary" size="sm">
+              <Link href="/connections/new">Add connection</Link>
+            </Button>
+          }
+        />
+        <Item
+          media={<Step>2</Step>}
+          title="Create a credential"
+          description="Give your MCP client a key for the gateway."
+          end={
+            <Button asChild size="sm">
+              <Link href="/gateway?create=1">Create credential</Link>
+            </Button>
+          }
+        />
+      </List>
+    </Panel>
+  );
+}
+
+function Step({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="grid size-5 place-items-center rounded-full bg-raised text-xs font-medium" aria-hidden>
+      {children}
+    </span>
   );
 }

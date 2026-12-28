@@ -1,33 +1,41 @@
 "use client";
 
-import React, { useState } from "react";
-import { useRouter } from "next/navigation";
-import { z } from "zod";
+import {
+  Alert,
+  Badge,
+  Button,
+  Choice,
+  ChoiceGroup,
+  Detail,
+  Details,
+  Field,
+  FormError,
+  Input,
+  Note,
+  PageHeader,
+  Panel,
+  Spinner,
+  Stepper,
+  Textarea,
+} from "designos";
 import {
   ArrowLeft,
   ArrowRight,
-  Check,
   CircleCheck,
-  CircleX,
   GitBranch,
-  Loader,
+  KeyRound,
+  ListChecks,
   NotebookText,
   PlugZap,
   ShieldOff,
-  KeyRound,
-  ListChecks,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import React, { useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 import { api, ApiError } from "@/lib/api/client";
 import type { TestResult } from "@/lib/api/types";
 import { useConnectionMutations } from "@/lib/queries";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Input, Textarea } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Stepper } from "@/components/ui/stepper";
-import { cn } from "@/lib/utils";
 
 const templates = [
   {
@@ -177,7 +185,7 @@ export function NewConnectionWizard() {
 
   function submitAuth() {
     if (form.auth_type === "bearer" && form.credential.trim().length < 8) {
-      setStepError("Enter the bearer token (at least a few characters).");
+      setStepError("Enter the bearer token. It has at least 8 characters.");
       return;
     }
     if (form.auth_type === "oauth") {
@@ -263,8 +271,8 @@ export function NewConnectionWizard() {
           // navigation so the wizard cannot show stale data afterwards.
           resetWizard();
           if (form.auth_type === "oauth") {
-            await startOauth(connection.id);
-            return "Opening provider sign-in…";
+            const opened = await startOauth(connection.id);
+            return opened ? "Opening provider sign-in…" : `${connection.display_name} created, but not signed in yet`;
           }
           router.push(`/connections/${connection.id}`);
           return `${connection.display_name} connected`;
@@ -297,10 +305,6 @@ export function NewConnectionWizard() {
     setStep((s) => Math.max(0, s - 1));
   }
 
-  const hasNext = step > 0;
-  const nextLabel =
-    step === 1 ? "Next" : step === 2 ? "Next" : step === 3 && isOauth ? "Continue" : "Create connection";
-
   // Placeholder mirrors the chosen template so the example never drifts from
   // what the user is actually connecting.
   const displayNamePlaceholder =
@@ -312,450 +316,306 @@ export function NewConnectionWizard() {
           ? "e.g. Jev (TypeSafe)"
           : "e.g. Prod MCP server";
 
+  const validateStep = step === 3 && !isOauth;
+
   return (
-    <Card className="overflow-hidden">
-      {/* progress */}
-      <Stepper label="Connection steps" steps={railSteps} current={step} onSelect={setStep} />
+    <>
+      <PageHeader title="Add connection" description="Connect an MCP server. Nothing is saved until the last step." />
+      <Panel className="mx-auto max-w-3xl">
+        <Stepper label="Connection steps" steps={railSteps} current={step} onSelect={setStep} />
 
-      <CardContent className="pb-6 pt-5">
-        {step === 0 ? (
-          <StepShell
-            title="Pick a starting point"
-            description="Presets fill in the endpoint and auth hints — everything stays editable."
-          >
-            <div className="grid gap-2 sm:grid-cols-3">
-              {templates.map((template) => (
-                <button
-                  key={template.id}
-                  type="button"
-                  onClick={() => pickTemplate(template.id)}
-                  className="flex flex-col items-start gap-2 rounded-md border border-line bg-raised px-3.5 py-3 text-left transition hover:border-accent/50 hover:bg-raised/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                >
-                  <template.icon className="size-4 text-subtle" aria-hidden />
-                  <span className="text-sm font-medium">{template.name}</span>
-                  <span className="text-xs leading-relaxed text-subtle">
-                    {template.hint}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </StepShell>
-        ) : null}
+        <div className="mx-auto w-full max-w-xl py-7">
+          {step === 0 ? (
+            <StepBody title="Pick a starting point" description="A preset fills in the address. You can change everything later.">
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {templates.map((template) => (
+                  <Choice
+                    key={template.id}
+                    icon={template.icon}
+                    title={template.name}
+                    description={template.hint}
+                    onClick={() => pickTemplate(template.id)}
+                  />
+                ))}
+              </div>
+            </StepBody>
+          ) : null}
 
-        {step === 1 ? (
-          <StepShell
-            title="Connection details"
-            description="How the connection appears in the gateway and where it points."
-          >
-            <form
-              className="grid gap-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitDetails();
-              }}
-             
-            >
-              <div className="grid gap-1.5">
-                <Label htmlFor="display_name">Display name</Label>
-                <Input
-                  id="display_name"
-                  value={form.display_name}
-                  onChange={(e) => patch({ display_name: e.target.value })}
-                  placeholder={displayNamePlaceholder}
-                  maxLength={100}
-                  autoFocus
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="server_url">Server URL</Label>
-                <Input
-                  id="server_url"
-                  value={form.server_url}
-                  onChange={(e) => patch({ server_url: e.target.value })}
-                  placeholder="https://example.com/mcp"
-                  inputMode="url"
-                  className="font-mono text-[13px]"
-                />
-                <p className="text-xs text-subtle">
-                  A streamable-HTTP MCP endpoint, or a builtin:// server served
-                  by GateOS itself.
-                </p>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="description">Description (optional)</Label>
-                <Textarea
-                  id="description"
-                  value={form.description}
-                  onChange={(e) => patch({ description: e.target.value })}
-                  placeholder="What is this server used for?"
-                  maxLength={500}
-                  rows={2}
-                />
-              </div>
-            </form>
-          </StepShell>
-        ) : null}
-
-        {step === 2 ? (
-          <StepShell
-            title="Authentication"
-            description="How the gateway should authenticate to the upstream server."
-          >
-            <form
-              className="grid gap-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                submitAuth();
-              }}
-             
-            >
-              <AuthTypePicker
-                value={form.auth_type}
-                onChange={(auth_type) => patch({ auth_type, credential: auth_type === "none" ? "" : form.credential })}
-              />
-              {form.auth_type === "bearer" ? (
-                <div className="grid gap-1.5">
-                  <Label htmlFor="credential">Bearer token</Label>
+          {step === 1 ? (
+            <StepBody title="Connection details" description="Its name in GateOS, and where it is.">
+              <form
+                id={STEP_FORM}
+                className="ds-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitDetails();
+                }}
+              >
+                <Field id="display_name" label="Display name">
                   <Input
-                    id="credential"
-                    type="password"
-                    value={form.credential}
-                    onChange={(e) => patch({ credential: e.target.value })}
-                    placeholder={
-                      form.server_url.trim().startsWith("builtin://")
-                        ? "TypeSafe API key (ts_live_…)"
-                        : "ghp_… or any bearer token"
-                    }
-                    autoComplete="new-password"
-                    spellCheck={false}
+                    id="display_name"
+                    value={form.display_name}
+                    onChange={(e) => patch({ display_name: e.target.value })}
+                    placeholder={displayNamePlaceholder}
+                    maxLength={100}
                     autoFocus
                   />
-                  <p className="text-xs text-subtle">
-                    Stored AES-encrypted and write-only: never returned or
-                    displayed again. Use a dedicated, revocable key — not your
-                    primary one — since the gateway operator holds credentials
-                    server-side to call upstreams on your behalf.
-                  </p>
-                </div>
-              ) : (
-                <p className="flex items-center gap-2 rounded-md border border-line bg-raised px-3 py-2.5 text-[13px] text-muted">
-                  <ShieldOff className="size-4 shrink-0 text-subtle" aria-hidden />
-                  No credential — the gateway sends requests without an
-                  Authorization header.
+                </Field>
+                <Field
+                  id="server_url"
+                  label="Server URL"
+                  hint="An MCP address that speaks streamable HTTP, or a builtin:// server that GateOS runs itself."
+                >
+                  <Input
+                    id="server_url"
+                    className="ds-mono"
+                    value={form.server_url}
+                    onChange={(e) => patch({ server_url: e.target.value })}
+                    placeholder="https://example.com/mcp"
+                    inputMode="url"
+                  />
+                </Field>
+                <Field id="description" label="Description (optional)">
+                  <Textarea
+                    id="description"
+                    value={form.description}
+                    onChange={(e) => patch({ description: e.target.value })}
+                    placeholder="What is this server used for?"
+                    maxLength={500}
+                    rows={2}
+                  />
+                </Field>
+              </form>
+            </StepBody>
+          ) : null}
+
+          {step === 2 ? (
+            <StepBody title="Authentication" description="How GateOS signs in to this server.">
+              <form
+                id={STEP_FORM}
+                className="ds-form"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitAuth();
+                }}
+              >
+                <ChoiceGroup label="Authentication" className="grid gap-1.5">
+                  {AUTH_OPTIONS.map((option) => (
+                    <Choice
+                      key={option.value}
+                      role="radio"
+                      aria-checked={form.auth_type === option.value}
+                      tabIndex={form.auth_type === option.value ? 0 : -1}
+                      icon={option.icon}
+                      title={option.title}
+                      description={option.description}
+                      onClick={() =>
+                        patch({ auth_type: option.value, credential: option.value === "none" ? "" : form.credential })
+                      }
+                    />
+                  ))}
+                </ChoiceGroup>
+                {form.auth_type === "bearer" ? (
+                  <Field
+                    id="credential"
+                    label="Bearer token"
+                    hint="Stored encrypted and never shown again. The operator of this gateway can use it to call the server for you, so prefer a separate token that you can revoke."
+                  >
+                    <Input
+                      id="credential"
+                      type="password"
+                      value={form.credential}
+                      onChange={(e) => patch({ credential: e.target.value })}
+                      placeholder={
+                        form.server_url.trim().startsWith("builtin://") ? "TypeSafe API key (ts_live_…)" : "ghp_… or any bearer token"
+                      }
+                      autoComplete="new-password"
+                      spellCheck={false}
+                    />
+                  </Field>
+                ) : null}
+              </form>
+            </StepBody>
+          ) : null}
+
+          {step === 3 && isOauth ? (
+            <StepBody title="Authorize" description="You sign in with the provider after creating the connection.">
+              <Alert tone="info">
+                When you create the connection, the provider&apos;s sign-in opens. After you approve, GateOS stores the tokens
+                encrypted and reads the tool list.
+              </Alert>
+            </StepBody>
+          ) : null}
+
+          {validateStep ? (
+            <StepBody title="Validate" description="GateOS contacts the server now. Nothing is saved yet.">
+              {validating || !testResult ? (
+                <p className="flex items-center gap-2.5 rounded-xl bg-card px-4 py-4 text-[13px] text-muted [overflow-wrap:anywhere]" role="status">
+                  <Spinner />
+                  Contacting {form.server_url}
                 </p>
+              ) : (
+                <ValidationResult
+                  result={testResult}
+                  onSwitchToOauth={
+                    form.auth_type === "bearer" ? () => patch({ auth_type: "oauth", credential: "" }) : undefined
+                  }
+                />
               )}
-            </form>
-          </StepShell>
-        ) : null}
+            </StepBody>
+          ) : null}
 
-        {step === 3 && isOauth ? (
-          <StepShell
-            title="Authorize"
-            description="Reachability is checked during authorization, not before."
-          >
-            <div className="rounded-md border border-line bg-raised px-3.5 py-3 text-[13px] text-muted">
-              When you create the connection the provider&apos;s consent screen
-              opens. Approving it stores encrypted tokens for this connection —
-              no pre-check is needed here.
-            </div>
-          </StepShell>
-        ) : null}
-        {step === 3 && !isOauth ? (
-          <StepShell
-            title="Validate"
-            description="A reachability and handshake check. Nothing is saved yet."
-          >
-            {validating ? (
-              <div className="flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-5 text-[13px] text-muted">
-                <Loader className="size-4 animate-spin" aria-hidden />
-                Contacting {form.server_url}…
-              </div>
-            ) : testResult ? (
-              <ValidationResult
-                result={testResult}
-                onRetry={() => void runValidation()}
-                onSwitchToOauth={
-                  form.auth_type === "bearer"
-                    ? () => patch({ auth_type: "oauth", credential: "" })
-                    : undefined
-                }
-              />
-            ) : null}
-          </StepShell>
-        ) : null}
+          {step === 4 ? (
+            <StepBody title="Review and create" description="Check the details, then create the connection.">
+              <Details className="grid-cols-1!">
+                <Detail label="Name">{form.display_name.trim()}</Detail>
+                <Detail label="Server URL">
+                  <span className="font-mono text-xs">{form.server_url.trim()}</span>
+                </Detail>
+                <Detail label="Authentication">
+                  {AUTH_OPTIONS.find((option) => option.value === form.auth_type)?.title}
+                </Detail>
+                {form.description.trim() ? <Detail label="Description">{form.description.trim()}</Detail> : null}
+                <Detail label="Server check">
+                  {testResult?.ok ? (
+                    <>
+                      <Badge tone="ok">Passed</Badge>
+                      {testResult.server_info
+                        ? handshakeLabel(testResult.server_info.name, testResult.server_info.version)
+                        : null}
+                    </>
+                  ) : (
+                    "Happens after you sign in with the provider"
+                  )}
+                </Detail>
+              </Details>
+            </StepBody>
+          ) : null}
 
-        {step === 4 ? (
-          <StepShell
-            title="Review and create"
-            description="Double-check before the gateway stores the connection."
-          >
-            <dl className="grid min-w-0 gap-3 overflow-hidden rounded-md border border-line bg-raised p-4 text-[13px]">
-              <Row label="Name">
-                <span className="font-medium text-fg">{form.display_name.trim()}</span>
-              </Row>
-              <Row label="Server URL">
-                <span className="font-mono text-xs text-fg">{form.server_url.trim()}</span>
-              </Row>
-              <Row label="Auth">
-                <Badge variant={form.auth_type === "bearer" ? "info" : "default"}>
-                  {form.auth_type === "bearer"
-                    ? "bearer token"
-                    : form.auth_type === "oauth"
-                      ? "provider sign-in (OAuth)"
-                      : "none"}
-                </Badge>
-              </Row>
-              {form.description.trim() ? (
-                <Row label="Description">{form.description.trim()}</Row>
-              ) : null}
-              <Row label="Handshake">
-                {testResult?.ok ? (
-                  <span className="flex items-center gap-1.5 text-success">
-                    <CircleCheck className="size-3.5 shrink-0" aria-hidden />
-                    ok
-                    {testResult.server_info
-                      ? ` · ${handshakeLabel(testResult.server_info.name, testResult.server_info.version)}`
-                      : ""}
-                  </span>
-                ) : (
-                  <span className="text-warning">not verified yet</span>
-                )}
-              </Row>
-            </dl>
-          </StepShell>
-        ) : null}
+          {stepError ? <FormError className="mt-4">{stepError}</FormError> : null}
+        </div>
 
-        {stepError ? (
-          <p role="alert" className="mt-4 text-[13px] text-danger">
-            {stepError}
-          </p>
-        ) : null}
-      </CardContent>
-
-      <div className="flex items-center justify-between gap-3 border-t border-line px-6 py-3.5">
-        <Button
-          variant="ghost"
-          onClick={back}
-          disabled={!hasNext}
-          className={cn(!hasNext && "invisible")}
-        >
-          <ArrowLeft />
-          Back
-        </Button>
-        <div className="flex items-center gap-2">
-          {step === 0 ? (
-            <Button variant="secondary" onClick={() => pickTemplate("custom")}>
-              Custom URL
-              <ArrowRight />
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+          {step > 0 ? (
+            <Button variant="ghost" onClick={back}>
+              <ArrowLeft aria-hidden />
+              Back
+            </Button>
+          ) : (
+            <Note>Choose a preset to continue.</Note>
+          )}
+          {step === 1 || step === 2 ? (
+            <Button variant="primary" type="submit" form={STEP_FORM}>
+              Next
+              <ArrowRight aria-hidden />
+            </Button>
+          ) : validateStep && !testResult?.ok ? (
+            <Button onClick={advance} disabled={validating}>
+              {validating ? "Checking…" : "Check again"}
+            </Button>
+          ) : step === 3 ? (
+            <Button variant="primary" onClick={advance}>
+              Continue
+              <ArrowRight aria-hidden />
+            </Button>
+          ) : step === 4 ? (
+            <Button variant="primary" onClick={advance} disabled={create.isPending}>
+              {create.isPending ? "Creating…" : isOauth ? "Create and sign in" : "Create connection"}
             </Button>
           ) : null}
-          {step === 3 && !isOauth ? (
-            // Validate step: the primary is either Continue (handshake ok) or
-            // a single Re-run action — never two identically-labelled buttons.
-            testResult?.ok ? (
-              <Button onClick={() => setStep(4)}>
-                Continue
-                <ArrowRight />
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                onClick={() => void runValidation()}
-                disabled={validating}
-              >
-                {validating ? <Loader className="animate-spin" /> : null}
-                Re-run check
-              </Button>
-            )
-          ) : (
-            <Button
-              type="button"
-              onClick={advance}
-            >
-              {step === 4 ? <Check /> : null}
-              {nextLabel}
-            </Button>
-          )}
         </div>
-      </div>
-    </Card>
+      </Panel>
+    </>
   );
 }
 
-function StepShell({
-  title,
-  description,
-  children,
-}: {
-  title: string;
-  description: string;
-  children: React.ReactNode;
-}) {
+/** Next in the footer submits the form of the current step, the same as Enter. */
+const STEP_FORM = "connection-step";
+
+const AUTH_OPTIONS = [
+  {
+    value: "none",
+    title: "No authentication",
+    description: "For public servers. GateOS sends no Authorization header.",
+    icon: ShieldOff,
+  },
+  {
+    value: "bearer",
+    title: "Bearer token",
+    description: "GateOS sends your token with each request.",
+    icon: KeyRound,
+  },
+  {
+    value: "oauth",
+    title: "Provider sign-in",
+    description: "You approve access in the provider's own window, for example Notion.",
+    icon: PlugZap,
+  },
+] as const;
+
+function StepBody({ title, description, children }: { title: string; description: string; children: React.ReactNode }) {
   return (
-    <div className="mx-auto w-full max-w-xl">
-      <h2 className="text-[15px] font-semibold tracking-tight">{title}</h2>
+    <section>
+      <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
       <p className="mt-1 text-[13px] text-muted">{description}</p>
       <div className="mt-5">{children}</div>
-    </div>
+    </section>
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    // min-w-0 overrides every grid item's default `min-width: auto`, so a long
-    // unbreakable value (e.g. an upstream server version) truncates instead of
-    // blowing the card out sideways.
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-      <dt className="shrink-0 text-subtle">{label}</dt>
-      <dd className="min-w-0 truncate text-right">{children}</dd>
-    </div>
-  );
-}
+const FAILURE_HINTS: Record<string, string> = {
+  invalid_url: "The URL could not be read. Check that it starts with https:// and that the host is right.",
+  unsupported_transport: "The address exists but does not speak streamable HTTP. Check the path.",
+  network_error: "The host could not be reached. It may be down, internal, or blocked by a firewall.",
+  timeout: "The server did not answer in time. Try again.",
+  auth_failed: "The server refused the credential (401). Check that the token is valid and has not expired.",
+  protocol_error: "The address answered, but not as an MCP server.",
+  ssrf_blocked: "This gateway does not allow private or internal addresses.",
+};
 
-function AuthTypePicker({
-  value,
-  onChange,
-}: {
-  value: "none" | "bearer" | "oauth";
-  onChange: (value: "none" | "bearer" | "oauth") => void;
-}) {
-  const options: { value: "none" | "bearer" | "oauth"; title: string; description: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    {
-      value: "none",
-      title: "No authentication",
-      description: "For public or network-internal MCP servers.",
-      icon: ShieldOff,
-    },
-    {
-      value: "bearer",
-      title: "Bearer token",
-      description: "Gateway sends Authorization: Bearer <token>.",
-      icon: KeyRound,
-    },
-    {
-      value: "oauth",
-      title: "Provider sign-in",
-      description: "OAuth with the provider (e.g. Notion). You consent in the provider window.",
-      icon: PlugZap,
-    },
-  ];
-
-  return (
-    <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Auth type">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            "flex items-start gap-3 rounded-md border px-3.5 py-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
-            value === option.value
-              ? "border-accent/60 bg-accent-soft"
-              : "border-line bg-raised hover:bg-raised/60",
-          )}
-        >
-          <option.icon
-            className={cn(
-              "mt-0.5 size-4 shrink-0",
-              value === option.value ? "text-accent" : "text-subtle",
-            )}
-            aria-hidden
-          />
-          <span>
-            <span className="block text-sm font-medium">{option.title}</span>
-            <span className="mt-0.5 block text-xs text-subtle">
-              {option.description}
-            </span>
-          </span>
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function ValidationResult({
-  result,
-  onRetry,
-  onSwitchToOauth,
-}: {
-  result: TestResult;
-  onRetry: () => void;
-  onSwitchToOauth?: () => void;
-}) {
+function ValidationResult({ result, onSwitchToOauth }: { result: TestResult; onSwitchToOauth?: () => void }) {
   if (result.ok) {
     return (
-      <div
-        className="rounded-md border border-success/30 bg-raised px-4 py-4"
-        role="status"
-      >
-        <p className="flex items-center gap-2 text-[13px] font-medium text-success">
+      <div role="status" className="grid gap-1.5">
+        <p className="flex items-center gap-2 text-sm font-medium text-success">
           <CircleCheck className="size-4" aria-hidden />
-          Server is reachable
+          The server works
         </p>
-        <dl className="tnum mt-3 grid gap-1.5 text-[13px]">
+        <Details className="mt-2">
           {result.server_info ? (
             <>
-              <Line label="Server" value={handshakeLabel(result.server_info.name, result.server_info.version)} />
-              <Line label="Protocol" value={result.server_info.protocol_version} />
+              <Detail label="Server">{handshakeLabel(result.server_info.name, result.server_info.version)}</Detail>
+              <Detail label="Protocol">{result.server_info.protocol_version}</Detail>
             </>
           ) : null}
-          <Line label="Latency" value={`${result.latency_ms ?? "?"} ms`} />
-        </dl>
+          {result.latency_ms == null ? null : <Detail label="Answered in">{result.latency_ms} ms</Detail>}
+        </Details>
       </div>
     );
   }
 
-  const explanations: Record<string, string> = {
-    invalid_url: "The URL could not be parsed. Double-check the scheme (https://) and host.",
-    unsupported_transport: "The URL exists but does not speak streamable HTTP. Check the endpoint path.",
-    network_error: "The host could not be reached — it may be down, internal, or firewalled from the gateway.",
-    timeout: "The server accepted the connection but did not answer in time. Try again.",
-    auth_failed: "The server rejected the credential (401). Confirm the token is valid and not expired.",
-    protocol_error: "The endpoint responded but not with an MCP handshake. Is it really an MCP server?",
-    ssrf_blocked: "The gateway blocks requests to private/internal networks by policy.",
-  };
-  const hint = result.error
-    ? (explanations[result.error.code] ?? result.error.message)
-    : "Unknown failure.";
-  // The backend's canned explanation often restates the hint; showing both
-  // reads as one broken run-on sentence. Show the raw detail only when it adds
-  // information.
-  const rawMessage = result.error?.message;
-  const rawAddsInfo = rawMessage && rawMessage !== hint && !hint.startsWith(rawMessage.slice(0, 40));
+  const code = result.error?.code;
+  const message = result.error?.message;
+  const hint = (code && FAILURE_HINTS[code]) ?? message ?? "The server did not say why.";
 
   return (
-    <div className="rounded-md border border-danger/30 bg-raised px-4 py-4" role="alert">
-      <p className="flex items-center gap-2 text-[13px] font-medium text-danger">
-        <CircleX className="size-4" aria-hidden />
-        Validation failed{result.error ? ` · ${result.error.code}` : ""}
-      </p>
-      <p className="mt-2 text-[13px] leading-relaxed text-muted">{hint}</p>
-      {rawAddsInfo ? (
-        <p className="mt-1 break-all font-mono text-xs text-subtle">{rawMessage}</p>
-      ) : null}
-      <div className="mt-3 flex items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={onRetry}>
-          Retry validation
-        </Button>
-        {result.error?.code === "auth_failed" && onSwitchToOauth ? (
-          <Button variant="secondary" size="sm" onClick={onSwitchToOauth}>
-            <PlugZap />
-            Use provider sign-in (OAuth)
+    <Alert
+      role="alert"
+      tone="bad"
+      title="The server check failed"
+      action={
+        code === "auth_failed" && onSwitchToOauth ? (
+          <Button size="sm" onClick={onSwitchToOauth}>
+            Use provider sign-in
           </Button>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function Line({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-3">
-      <dt className="text-subtle">{label}</dt>
-      <dd className="text-fg">{value}</dd>
-    </div>
+        ) : null
+      }
+    >
+      {hint}
+      {message && message !== hint ? <p className="mt-2 font-mono text-xs">{message}</p> : null}
+    </Alert>
   );
 }
 

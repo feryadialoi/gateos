@@ -1,19 +1,18 @@
 "use client";
 
+import { Button, ErrorAlert, Note, Panel, Skeleton } from "designos";
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
-import { Suspense, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { Suspense, useEffect } from "react";
 import { Wordmark } from "@/components/layout/wordmark";
-import { Card } from "@/components/ui/card";
-import { InlineAlert } from "@/components/ui/inline-alert";
 import { useMe } from "@/lib/queries";
 
 const errorCopy: Record<string, string> = {
-  auth_failed: "Google sign-in did not complete. The authentication exchange failed.",
-  access_denied: "Sign-in was cancelled at the Google consent screen.",
+  auth_failed: "Google sign-in did not complete. Try again.",
+  access_denied: "You cancelled the sign-in at Google.",
   rate_limited: "Too many sign-in attempts. Wait a moment and try again.",
-  state_mismatch: "Sign-in could not be verified. Please try again.",
+  state_mismatch: "The sign-in could not be verified. Try again.",
 };
 
 function LoginCard() {
@@ -36,59 +35,36 @@ function LoginCard() {
   const loginUrl = `/auth/google/login${next ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   return (
-    <Card className="w-full max-w-sm px-6 py-8">
-      <div className="flex flex-col items-center text-center">
-        <Wordmark className="text-base" />
-        <p className="mt-2 max-w-[26ch] text-[13px] leading-relaxed text-muted">
-          Connect MCP servers and hand out scoped gateway credentials — from one
-          place.
-        </p>
-      </div>
+    <Panel className="w-full max-w-sm p-7!">
+      <h1>
+        <Wordmark className="text-xl" />
+      </h1>
+      <p className="mt-3 text-sm text-muted">Sign in to connect MCP servers and give your clients one endpoint for all of them.</p>
 
       {authError ? (
-        <div className="mt-6">
-          <InlineAlert
-            title="Sign-in failed"
-            message={
-              errorCopy[authError] ??
-              `Sign-in failed (${authError}). Try again or contact your administrator.`
-            }
-          />
-        </div>
+        <ErrorAlert
+          className="mt-5"
+          title="Sign-in failed"
+          message={errorCopy[authError] ?? `Reason: ${authError}. Try again or contact your administrator.`}
+        />
       ) : null}
 
-      <a
-        href={loginUrl}
-        aria-label="Continue with Google"
-        className="mt-6 flex h-10 w-full items-center justify-center gap-2.5 rounded-md border border-line bg-raised text-sm font-medium text-fg transition hover:border-fg/20 hover:bg-raised/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-      >
-        <GoogleG />
-        Continue with Google
-      </a>
-
-      <p className="mt-5 flex items-start gap-1.5 text-xs leading-relaxed text-subtle">
-        <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-        Sessions are HttpOnly cookies issued by the gateway. Nothing is stored in
-        the browser.
-      </p>
-
-      <div className="mt-6 flex items-center justify-center gap-4 border-t border-line pt-4 text-xs text-subtle">
-        <Link
-          href="/settings"
-          className="rounded transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          Settings
-        </Link>
-        <span aria-hidden>·</span>
-        <a
-          href="/docs/mol"
-          className="inline-flex items-center gap-0.5 rounded transition hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-        >
-          Manual of operation
-          <ArrowUpRight className="size-3" aria-hidden />
+      <Button asChild size="lg" className="mt-6 w-full">
+        <a href={loginUrl}>
+          <GoogleG />
+          Continue with Google
         </a>
-      </div>
-    </Card>
+      </Button>
+
+      <Note className="mt-5" icon={<ShieldCheck aria-hidden />}>
+        Your session is a cookie that scripts on the page cannot read.
+      </Note>
+      <p className="mt-5 border-t border-line pt-4 text-[13px]">
+        <Link href="/docs/mol" className="ds-link">
+          Read the manual
+        </Link>
+      </p>
+    </Panel>
   );
 }
 
@@ -117,11 +93,7 @@ function GoogleG() {
 
 export function LoginForm() {
   return (
-    <Suspense
-      fallback={
-        <Card className="h-80 w-full max-w-sm animate-pulse bg-raised/50" />
-      }
-    >
+    <Suspense fallback={<Skeleton className="h-80 w-full max-w-sm" />}>
       <LoginCard />
     </Suspense>
   );

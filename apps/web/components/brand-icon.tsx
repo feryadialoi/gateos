@@ -1,3 +1,5 @@
+import { Tile } from "designos";
+import { Server } from "lucide-react";
 import type { SVGProps } from "react";
 import {
   siDropbox,
@@ -21,7 +23,9 @@ type BrandIconData = {
 
 const HOST_ICONS: Record<string, BrandIconData> = {
   "github.com": siGithub,
+  "githubcopilot.com": siGithub,
   "gitlab.com": siGitlab,
+  "notion.com": siNotion,
   "notion.so": siNotion,
   "notion.site": siNotion,
   "linear.app": siLinear,
@@ -65,4 +69,10 @@ export function BrandIcon({ icon, ...props }: BrandIconProps) {
       <path d={icon.path} />
     </svg>
   );
+}
+
+/** The product's logo when the host is known, otherwise a plain server icon. */
+export function ConnectionTile({ url }: { url: string }) {
+  const brand = brandIconFor(url);
+  return <Tile>{brand ? <BrandIcon icon={brand} /> : <Server aria-hidden />}</Tile>;
 }
