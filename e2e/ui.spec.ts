@@ -176,6 +176,16 @@ test.describe("web pages", () => {
     await expect(page.locator('[data-sonner-toast][data-type="success"]')).toHaveCount(0);
   });
 
+  test("a provider that refuses the saved sign-in offers a new one", async ({ page }) => {
+    await fakeApi(page, {
+      [`GET /connections/${connection.id}`]: { json: { ...connection, auth_type: "oauth", has_credential: true, last_test_ok: false } },
+      [`POST /connections/${connection.id}/authorize`]: { json: { authorization_url: "/docs/mol#provider", provider: "Notion", scope: "mcp" } },
+    });
+    await page.goto(`/connections/${connection.id}`);
+    await page.getByRole("button", { name: "Sign in again" }).click();
+    await expect(page).toHaveURL(/#provider$/);
+  });
+
   // spec: ui-redesign.AC-005
   test("a refused credential shows the reason and keeps the name", async ({ page }) => {
     await fakeApi(page, {

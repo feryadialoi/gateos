@@ -1204,7 +1204,7 @@ fn map_probe_error(err: ConnectionError) -> super::domain::TestError {
             {
                 (
                     "auth_failed",
-                    "the upstream server rejected the credential (401) — check the token, or switch to provider sign-in (OAuth) for MCP servers like Notion"
+                    "The server refused the saved sign-in or token. Sign in again, or enter a new token."
                         .into(),
                 )
             } else if text.contains("timed out") || text.contains("timeout") {

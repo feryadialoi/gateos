@@ -30,7 +30,7 @@ import {
   Tabs,
   Textarea,
 } from "designos";
-import { ArrowLeft, CircleCheck, CircleX, Ellipsis, Network, Pencil, PlugZap, RefreshCw, Trash2, Wrench } from "lucide-react";
+import { ArrowLeft, CircleCheck, CircleX, Ellipsis, LogIn, Network, Pencil, PlugZap, RefreshCw, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -53,7 +53,7 @@ const AUTH_LABEL: Record<ConnectionAuthType, string> = {
 function importErrorMessage(error: unknown): string {
   const message = errorMessage(error);
   return /\bHTTP 401\b/.test(message)
-    ? "The server refused the credential (401). Edit the connection and check its sign-in settings."
+    ? "The server refused the credential (401). Sign in again, or edit the connection and enter a new token."
     : message;
 }
 
@@ -131,6 +131,8 @@ export function ConnectionDetail() {
   const conn = connection.data;
   const name = conn.display_name;
   const toggling = enable.isPending || disable.isPending;
+  // Providers end a sign-in after a while. Only a new one helps then.
+  const signInFailed = conn.auth_type === "oauth" && conn.has_credential && conn.last_test_ok === false;
 
   function refreshTools() {
     toast.promise(refresh.mutateAsync(conn.id), {
@@ -179,9 +181,9 @@ export function ConnectionDetail() {
               <PlugZap aria-hidden />
               Test
             </Button>
-            {needsSignIn ? (
+            {needsSignIn || signInFailed ? (
               <Button variant="primary" onClick={authorize}>
-                Sign in with provider
+                {needsSignIn ? "Sign in with provider" : "Sign in again"}
               </Button>
             ) : null}
             <Menu
@@ -195,6 +197,12 @@ export function ConnectionDetail() {
                 <Pencil aria-hidden />
                 Edit
               </MenuItem>
+              {conn.auth_type === "oauth" && conn.has_credential && !signInFailed ? (
+                <MenuItem onSelect={authorize}>
+                  <LogIn aria-hidden />
+                  Sign in again
+                </MenuItem>
+              ) : null}
               <MenuSeparator />
               <MenuItem danger onSelect={() => setDialog("delete")}>
                 <Trash2 aria-hidden />
