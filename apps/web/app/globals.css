@@ -6,6 +6,8 @@
 :root {
   --ds-font: var(--font-geist-sans), -apple-system, system-ui, sans-serif;
   --ds-mono: var(--font-geist-mono), ui-monospace, Menlo, monospace;
+  /* The gateway in the middle of the Overview map. */
+  --ds-hub: light-dark(#dfe6ff, #14265f);
 }
 
 /* DesignOS tokens as Tailwind utilities, for layout code: text-muted, border-line, ... */
@@ -33,3 +35,10 @@
     scrollbar-color: var(--ds-raised-hover) transparent;
   }
 }
+
+/* Calls moving along a line of the Overview map. */
+@layer components {
+  .gate-flow { stroke-dasharray: 2 14; stroke-linecap: round; animation: gate-flow 1.4s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { .gate-flow { animation: none; } }
+}
+@keyframes gate-flow { to { stroke-dashoffset: -16; } }

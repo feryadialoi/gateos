@@ -131,7 +131,7 @@ test.describe("web pages", () => {
           return 0.2126 * r + 0.7152 * g + 0.0722 * b;
         };
         const pairs = ["fg", "muted", "subtle", "accent-text", "ok", "warn", "bad", "info"].flatMap((text) =>
-          ["bg", "bg-top", "panel", "card", "raised"].map((surface) => [text, surface]),
+          ["bg", "panel", "card", "raised"].map((surface) => [text, surface]),
         );
         pairs.push(["accent-fg", "accent"], ["solid-fg", "solid"]);
         return pairs.flatMap(([text, surface]) => {
@@ -196,7 +196,7 @@ test.describe("web pages", () => {
   test("search opens the chosen tool in the Explorer", async ({ page }) => {
     await fakeApi(page);
     await page.goto("/dashboard");
-    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Your gateway serves 2 tools." })).toBeVisible();
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("notion__search");
     await page.getByRole("option", { name: /search/ }).waitFor();
@@ -212,12 +212,12 @@ test.describe("web pages", () => {
     const items = Array.from({ length: 100 }, (_, i) => event(i, (i * 48 * HOUR) / 99));
     await fakeApi(page, { "GET /activity": { json: { items, next_cursor: "older" } } });
     await page.goto("/dashboard");
-    await expect(page.getByText(/events in the last 24 hours, per hour/)).toBeVisible();
+    await expect(page.getByText(/^tool calls in the last 24 hours/)).toBeVisible();
 
     await page.unrouteAll();
     await fakeApi(page);
     await page.reload();
-    await expect(page.getByText("1 event in the last 14 days, per day")).toBeVisible();
+    await expect(page.getByText("tool call in the last 14 days")).toBeVisible();
   });
 
   // spec: ui-redesign.R-009

@@ -10,6 +10,8 @@ export type ActivityHistory = {
   per: string;
   total: number;
   points: { label: string; detail: string; value: number }[];
+  /** The events that were counted. */
+  events: AuditEvent[];
 };
 
 type Period = { period: string; per: string; starts: (now: number) => number[]; label: Format; detail: Format };
@@ -44,27 +46,32 @@ const PERIODS: Period[] = [
 /**
  * Events counted over the longest period that `events` covers completely.
  * `events` is the newest page of the log; `hasOlder` says whether more exist.
- * Null when even the last hour holds more than one page.
+ * Null when even the last hour holds more than one page. `counts` picks the
+ * events to count; the others still show how far back the page reaches.
  */
-export function activityHistory(events: AuditEvent[], hasOlder: boolean, now: number): ActivityHistory | null {
-  const times = events.map((event) => new Date(event.created_at).getTime());
-  const covered = hasOlder ? Math.min(...times) : -Infinity;
+export function activityHistory(
+  events: AuditEvent[],
+  hasOlder: boolean,
+  now: number,
+  counts: (event: AuditEvent) => boolean = () => true,
+): ActivityHistory | null {
+  const timeOf = (event: AuditEvent) => new Date(event.created_at).getTime();
+  const covered = hasOlder ? Math.min(...events.map(timeOf)) : -Infinity;
 
   for (const { period, per, starts, label, detail } of PERIODS) {
     const from = starts(now);
     if (covered > from[0]) continue;
-    const counts = from.map(() => 0);
-    for (const at of times) {
-      const i = from.findLastIndex((start) => at >= start);
-      if (i >= 0) counts[i] += 1;
-    }
+    const counted = events.filter((event) => counts(event) && timeOf(event) >= from[0]);
+    const values = from.map(() => 0);
+    for (const event of counted) values[from.findLastIndex((start) => timeOf(event) >= start)] += 1;
     return {
       period,
       per,
-      total: counts.reduce((sum, count) => sum + count, 0),
+      total: counted.length,
+      events: counted,
       points: from.map((start, i) => {
         const d = new Date(start);
-        return { label: label(d), detail: detail(d) + (i === from.length - 1 ? ", so far" : ""), value: counts[i] };
+        return { label: label(d), detail: detail(d) + (i === from.length - 1 ? ", so far" : ""), value: values[i] };
       }),
     };
   }
