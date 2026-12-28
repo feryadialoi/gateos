@@ -396,6 +396,10 @@ function EditDialog({ conn, onClose }: { conn: Connection; onClose: () => void }
       setError("Enter a full server URL, including https://");
       return;
     }
+    if (authType === "bearer" && !hasToken && !credential.trim()) {
+      setError("Enter the bearer token of this server.");
+      return;
+    }
     setError(null);
     update.mutate(
       {

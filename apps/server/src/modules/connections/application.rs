@@ -137,12 +137,15 @@ impl ConnectionsService {
         id: Uuid,
         input: ConnectionInput,
     ) -> Result<Value, ConnectionError> {
-        let (display_name, description, url, auth_type, secret) =
-            validate_input(&self.policy, &input)?;
-
         let existing = repo::find_owned(&self.pool, owner_user_id, id)
             .await?
             .ok_or(ConnectionError::NotFound)?;
+        let has_token = existing.auth_type == "bearer"
+            && repo::credential_for_owner(&self.pool, owner_user_id, id)
+                .await?
+                .is_some();
+        let (display_name, description, url, auth_type, secret) =
+            validate_edit(&self.policy, &input, has_token)?;
 
         let updated = repo::update(
             &self.pool,
@@ -165,19 +168,15 @@ impl ConnectionsService {
 
         // Credential semantics across update:
         // - bearer + new secret  -> replace
-        // - bearer, no secret    -> keep existing
-        // - none                 -> remove stored credential
+        // - bearer, no secret    -> keep existing (validate_edit checked that there is one)
+        // - oauth, same server   -> keep the provider tokens
+        // - anything else        -> remove stored credential
+        let same_sign_in = existing.auth_type == "oauth" && existing.server_url == url.as_str();
         match (auth_type, secret) {
             ("bearer", Some(secret)) => self.store_credential(&updated, &secret).await?,
-            ("none", _) => repo::delete_credential(&self.pool, id).await?,
-            _ => {
-                // bearer without a new secret keeps the existing one; ensure it exists
-                if existing.auth_type != "bearer" {
-                    return Err(ConnectionError::Validation(
-                        "auth_type bearer requires a credential".into(),
-                    ));
-                }
-            }
+            ("bearer", None) => {}
+            ("oauth", _) if same_sign_in => {}
+            _ => repo::delete_credential(&self.pool, id).await?,
         }
 
         // Upstream sessions may hold changed URLs/auth: invalidate the cache.
@@ -1263,6 +1262,15 @@ fn validate_input(
     policy: &crate::platform::ssrf::SsrfPolicy,
     input: &ConnectionInput,
 ) -> Result<ValidatedConnectionInput, ConnectionError> {
+    validate_edit(policy, input, false)
+}
+
+/// `has_token`: a bearer token is stored already, so the input may leave it out.
+fn validate_edit(
+    policy: &crate::platform::ssrf::SsrfPolicy,
+    input: &ConnectionInput,
+    has_token: bool,
+) -> Result<ValidatedConnectionInput, ConnectionError> {
     let display_name = input.display_name.trim();
     if display_name.is_empty() || display_name.len() > 100 {
         return Err(ConnectionError::Validation(
@@ -1300,7 +1308,7 @@ fn validate_input(
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
-            if s.is_none() {
+            if s.is_none() && !has_token {
                 return Err(ConnectionError::Validation(
                     "auth_type bearer requires a credential".into(),
                 ));

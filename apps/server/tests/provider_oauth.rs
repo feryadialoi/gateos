@@ -200,4 +200,72 @@ async fn provider_oauth_full_loop_with_stub() {
     // redirect goes to the error page
     let (_, _, location) = run_request(&state, "GET", &callback_path).await;
     let _ = location; // consume; assert below via fresh call semantics
+
+    // 10. A new name keeps the sign-in.
+    let url = format!("http://127.0.0.1:{STUB_PORT}/mcp");
+    let edited = state
+        .connections
+        .update(
+            owner,
+            connection_id,
+            connection_input("Renamed", &url, "oauth", None),
+        )
+        .await
+        .expect("an authorized connection can be edited");
+    assert_eq!(edited["display_name"], "Renamed");
+    assert_eq!(edited["has_credential"], true);
+
+    // 11. A refused edit changes nothing.
+    let refused = state
+        .connections
+        .update(
+            owner,
+            connection_id,
+            connection_input("Refused", &url, "bearer", None),
+        )
+        .await;
+    assert!(refused.is_err(), "there is no bearer token to keep");
+    let view = state.connections.get(owner, connection_id).await.unwrap();
+    assert_eq!(view["display_name"], "Renamed");
+    assert_eq!(view["auth_type"], "oauth");
+
+    // 12. The provider tokens belong to one server: a new URL needs a new sign-in.
+    let moved = state
+        .connections
+        .update(
+            owner,
+            connection_id,
+            connection_input("Renamed", "http://127.0.0.1:19172/mcp", "oauth", None),
+        )
+        .await
+        .expect("move to another server");
+    assert_eq!(moved["has_credential"], false);
+}
+
+#[tokio::test]
+async fn editing_a_bearer_connection_without_a_token_keeps_the_saved_one() {
+    let Some(db_url) = test_database_url() else {
+        eprintln!("skipping: GATEOS_TEST_DATABASE_URL not set");
+        return;
+    };
+    let state = app_state(&db_url).await;
+    let owner = provision_user(&state.pool, &format!("be-{}@test.local", unique())).await;
+    let url = "http://127.0.0.1:19173/mcp";
+    let created = state
+        .connections
+        .create(
+            owner,
+            connection_input("Bearer", url, "bearer", Some("token")),
+        )
+        .await
+        .expect("create");
+    let id = uuid::Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
+
+    let edited = state
+        .connections
+        .update(owner, id, connection_input("Renamed", url, "bearer", None))
+        .await
+        .expect("the saved token is kept");
+    assert_eq!(edited["display_name"], "Renamed");
+    assert_eq!(edited["has_credential"], true);
 }
