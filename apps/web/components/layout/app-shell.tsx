@@ -3,7 +3,7 @@
 import { AppShell as Frame, ErrorAlert, PageSpinner, Rail } from "designos";
 import { Cable, Compass, LayoutGrid, Network, ScrollText, Settings } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { Topbar } from "@/components/layout/topbar";
 import { GateMark } from "@/components/layout/wordmark";
@@ -25,15 +25,15 @@ const endPages = [{ label: "Settings", href: "/settings", icon: Settings }];
  * preserving ?next= so sign-in returns the user to where they were.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const router = useRouter();
   const { status, error, isLoadingError, refetch, isRefetching } = useMe();
   const unauthorized = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
     if (!unauthorized) return;
     const next = `${window.location.pathname}${window.location.search}`;
-    router.replace(`/login?next=${encodeURIComponent(next)}`);
-  }, [unauthorized, router]);
+    // A full load: it drops the loaded data, and pages kept in the background cannot ask for the session again.
+    window.location.replace(`/login?next=${encodeURIComponent(next)}`);
+  }, [unauthorized]);
 
   if (status === "pending") {
     return (
