@@ -6,8 +6,8 @@
     "dev": "next dev -p 4300",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "lint": "eslint . --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "typecheck": "node node_modules/typescript-native/bin/tsc --noEmit"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.9.2",
@@ -33,6 +33,7 @@
     "eslint-config-next": "16.4.6",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "typescript-native": "npm:typescript@^7.0.2"
   }
 }

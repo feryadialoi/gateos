@@ -2,9 +2,7 @@
 //! against the real Notion MCP server. Uses the test database; no secrets, no
 //! consent involved — generates a real authorization URL and prints it.
 
-mod common;
-
-use common::{app_state, connection_input, provision_user, test_database_url, unique};
+use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 
 #[tokio::test]
 async fn live_notion_discovery_and_dcr() {

@@ -5,6 +5,20 @@ edition = "2024"
 description = "GateOS: multi-user MCP gateway and management platform (backend)"
 license = "UNLICENSED"
 publish = false
+autotests = false
+
+# No doc tests, and main.rs only starts the library: skip building empty test programs.
+[lib]
+doctest = false
+
+[[bin]]
+name = "gateos-server"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "integration"
+path = "tests/main.rs"
 
 [dependencies]
 axum = { version = "0.8", features = ["json"] }
@@ -60,6 +74,8 @@ opentelemetry_sdk = { version = "0.33.1", features = ["testing"] }
 
 [profile.dev]
 opt-level = 0
+# Backtraces keep file and line. Full debug info makes every compile and link slower.
+debug = "line-tables-only"
 
 [profile.release]
 lto = "thin"

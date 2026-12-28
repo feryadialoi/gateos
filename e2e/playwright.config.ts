@@ -7,7 +7,12 @@ export default defineConfig({
   testMatch: /.*\.spec\.ts/,
   timeout: 60_000,
   retries: 0,
-  workers: 1, // shared live stack + e2e-* resources; keep runs serialized
+  projects: [
+    // Fake API, nothing shared: run side by side.
+    { name: "ui", testMatch: "ui.spec.ts", fullyParallel: true },
+    // Shared live stack + e2e-* resources; keep runs serialized.
+    { name: "live", testIgnore: "ui.spec.ts", workers: 1 },
+  ],
   use: {
     baseURL: "http://127.0.0.1:4300",
     trace: "retain-on-failure",

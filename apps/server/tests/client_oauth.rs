@@ -2,14 +2,12 @@
 //! dynamic registration → browser authorization + consent → PKCE token
 //! exchange → /mcp calls with the SSO grant → refresh rotation → revocation.
 
-mod common;
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use sha2::Digest;
 use tower::ServiceExt;
 
-use common::{app_state, connection_input, provision_user, test_database_url, unique};
+use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 
 const STUB_PORT: u16 = 19172;
 const AGENT_REDIRECT: &str = "http://127.0.0.1:19917/agent/callback";

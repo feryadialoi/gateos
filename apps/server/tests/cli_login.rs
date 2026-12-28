@@ -1,15 +1,11 @@
 //! CLI (TUI) loopback login (ADR-0008): browser approval → loopback redirect →
 //! PKCE code exchange → Bearer session on the management API → logout.
 
-// Shared helpers; this suite uses only some of them.
-#[allow(dead_code)]
-mod common;
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use common::{app_state, provision_user, test_database_url, unique};
+use crate::common::{app_state, provision_user, test_database_url, unique};
 use gateos_server::modules::identity::application::pkce_s256;
 
 struct Reply {

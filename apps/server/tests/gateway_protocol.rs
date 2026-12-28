@@ -2,13 +2,11 @@
 //! flow against the controlled stub upstream (scripts/dev-upstream-mcp.py),
 //! plus cross-tenant protocol isolation checks.
 
-mod common;
-
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
-use common::{app_state, connection_input, provision_user, test_database_url, unique};
+use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 
 const STUB_PORT: u16 = 19170;
 

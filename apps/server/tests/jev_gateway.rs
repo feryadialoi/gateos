@@ -3,12 +3,10 @@
 //! shows the namespaced builtin catalog, tools/call executes in-process via
 //! the stubbed System One provider, and cross-tenant namespaces stay closed.
 
-mod common;
-
 use std::sync::{Arc, Mutex};
 
+use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 use axum::http::StatusCode;
-use common::{app_state, connection_input, provision_user, test_database_url, unique};
 use serde_json::Value;
 use tower::ServiceExt;
 

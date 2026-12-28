@@ -15,6 +15,8 @@ const proxyRoutes = () => {
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // `make check` runs the type check beside the build, so the build does not repeat it.
+  typescript: { ignoreBuildErrors: process.env.GATEOS_TYPES_CHECKED === "1" },
   partialPrefetching: true,
   async rewrites() {
     const routes = proxyRoutes();

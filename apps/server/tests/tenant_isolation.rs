@@ -4,9 +4,7 @@
 //! impossible across the boundary, both at the application-service layer and
 //! via gateway-tool resolution.
 
-mod common;
-
-use common::{app_state, connection_input, provision_user, test_database_url, unique};
+use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 use gateos_server::modules::connections::domain::ConnectionError;
 
 #[tokio::test]

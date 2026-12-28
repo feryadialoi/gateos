@@ -262,17 +262,16 @@ test.describe("web pages", () => {
     await expect(async () => {
       await page.clock.runFor(1000);
       await expect(notice).toBeVisible({ timeout: 100 });
-    }).toPass({ timeout: 20_000 });
+    }).toPass({ timeout: 20_000, intervals: [20] });
     await expect(page.getByLabel("Display name")).toHaveValue("Typed name");
     await page.getByRole("link", { name: "Connections", exact: true }).click();
     await expect(page.getByRole("link", { name: "Notion" })).toBeVisible();
   });
 
   // spec: ui-redesign.AC-009
-  test("every page shows a failed load in place and can try again", async ({ page }) => {
-    await page.clock.install();
-    for (const [path, title] of [["/dashboard", "Overview"], ["/connections", "Connections"], [`/connections/${connection.id}`, null], ["/gateway", "Gateway"], ["/explorer", "Explorer"], ["/activity", "Activity"]] as const) {
-      await page.unrouteAll();
+  for (const [path, title] of [["/dashboard", "Overview"], ["/connections", "Connections"], [`/connections/${connection.id}`, null], ["/gateway", "Gateway"], ["/explorer", "Explorer"], ["/activity", "Activity"]] as const) {
+    test(`${path.replace(connection.id, "one")} shows a failed load in place and can try again`, async ({ page }) => {
+      await page.clock.install();
       await fakeApi(page, allFail(["/me"]));
       await page.goto(path);
       const retry = page.getByRole("button", { name: "Try again" });
@@ -281,7 +280,7 @@ test.describe("web pages", () => {
         await page.clock.runFor(1000);
         expect(await page.locator("main [aria-busy], main .ds-skeleton").count()).toBe(0);
         await expect(retry.first()).toBeVisible({ timeout: 100 });
-      }).toPass({ timeout: 20_000 });
+      }).toPass({ timeout: 20_000, intervals: [20] });
       if (title) await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
       await page.unrouteAll();
       await fakeApi(page);
@@ -290,8 +289,8 @@ test.describe("web pages", () => {
         await retry.first().click();
         await expect.poll(() => retry.count(), { message: path }).toBeLessThan(before);
       }
-    }
-  });
+    });
+  }
 
   // spec: ui-redesign.R-012
   test("an ended session leads to the sign-in page", async ({ page }) => {
@@ -318,6 +317,6 @@ test.describe("web pages", () => {
     await expect(async () => {
       await page.clock.runFor(1000);
       await expect(search.getByText("Could not load tools.")).toBeVisible({ timeout: 100 });
-    }).toPass({ timeout: 20_000 });
+    }).toPass({ timeout: 20_000, intervals: [20] });
   });
 });
