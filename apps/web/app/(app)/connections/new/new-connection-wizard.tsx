@@ -35,6 +35,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { api, ApiError } from "@/lib/api/client";
 import type { TestResult } from "@/lib/api/types";
+import { errorMessage } from "@/lib/format";
 import { useConnectionMutations } from "@/lib/queries";
 
 const templates = [
@@ -277,8 +278,7 @@ export function NewConnectionWizard() {
           router.push(`/connections/${connection.id}`);
           return `${connection.display_name} connected`;
         },
-        error: (error: unknown) =>
-          error instanceof Error ? error.message : "Create failed",
+        error: errorMessage,
       },
     );
   }

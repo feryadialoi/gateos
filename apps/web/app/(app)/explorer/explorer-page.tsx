@@ -49,7 +49,7 @@ function Explorer({ initialQuery }: { initialQuery: string }) {
           <Skeleton className="h-10 max-w-md" />
           <Skeleton className="h-72" />
         </div>
-      ) : tools.isError ? (
+      ) : tools.isLoadingError ? (
         <ErrorAlert
           title="Could not load tools"
           message={errorMessage(tools.error)}
@@ -80,7 +80,7 @@ function Explorer({ initialQuery }: { initialQuery: string }) {
               aria-label="Search tools"
             />
             <p className="text-[13px] text-subtle" role="status">
-              {total === all ? `${all} tools` : `${total} of ${all} tools`}
+              {total === all ? all : `${total} of ${all}`} {all === 1 ? "tool" : "tools"}
             </p>
           </div>
           {groups.length === 0 ? (

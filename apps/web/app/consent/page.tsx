@@ -56,15 +56,17 @@ function ConsentBody() {
   if (initialError) return <RequestFailed message={initialError} />;
   if (!authzId) return <RequestFailed message="This link is incomplete. Start the sign-in from your MCP client again." />;
   if (info.isPending) return <PageSpinner label="Loading the request" />;
-  if (info.isError) {
+  if (info.isLoadingError) {
     return info.error instanceof ApiError && info.error.status === 401 ? (
       <Panel title="Sign in to continue" description="An MCP client asks for access to your tools. After you sign in, you can approve or deny it.">
         <Button asChild variant="primary" className="w-full">
           <a href={`/auth/google/login?next=${encodeURIComponent(`/consent?${searchParams}`)}`}>Continue with Google</a>
         </Button>
       </Panel>
-    ) : (
+    ) : info.error instanceof ApiError && info.error.status < 500 ? (
       <RequestFailed message={errorMessage(info.error)} />
+    ) : (
+      <ErrorAlert title="Could not load the request" message={errorMessage(info.error)} onRetry={() => void info.refetch()} />
     );
   }
 

@@ -10,7 +10,6 @@ import {
   Item,
   List,
   PageHeader,
-  PageSpinner,
   Panel,
   Pill,
   Skeleton,
@@ -36,20 +35,6 @@ const SHOWN = 5;
 
 export function DashboardPage() {
   const connections = useConnections();
-
-  if (connections.isPending) return <PageSpinner label="Loading overview" />;
-
-  if (connections.isError) {
-    return (
-      <ErrorAlert
-        title="Could not load the overview"
-        message={errorMessage(connections.error)}
-        onRetry={() => void connections.refetch()}
-        retrying={connections.isRefetching}
-      />
-    );
-  }
-
   const items = connections.data;
 
   return (
@@ -59,7 +44,7 @@ export function DashboardPage() {
         description="Everything reachable through your gateway."
         // Without connections, the setup steps below hold these two actions.
         actions={
-          items.length === 0 ? null : (
+          !items?.length ? null : (
             <>
               <Button asChild>
                 <Link href="/gateway?create=1">
@@ -79,11 +64,26 @@ export function DashboardPage() {
       />
 
       <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
-        {items.length === 0 ? (
+        {items?.length === 0 ? (
           <SetupPanel />
         ) : (
           <>
-            <ConnectionsPanel items={items} />
+            {items ? (
+              <ConnectionsPanel items={items} />
+            ) : (
+              <Panel title="Connections">
+                {connections.isLoadingError ? (
+                  <ErrorAlert
+                    title="Could not load connections"
+                    message={errorMessage(connections.error)}
+                    onRetry={() => void connections.refetch()}
+                    retrying={connections.isRefetching}
+                  />
+                ) : (
+                  <Rows />
+                )}
+              </Panel>
+            )}
             <HistoryPanel />
           </>
         )}
@@ -161,7 +161,7 @@ function HistoryPanel() {
           : undefined
       }
     >
-      {activity.isError ? (
+      {activity.isLoadingError ? (
         <ErrorAlert
           title="Could not load activity"
           message={errorMessage(activity.error)}
@@ -188,7 +188,7 @@ function ActivityPanel() {
 
   return (
     <Panel title="Recent activity" actions={<SeeAll href="/activity" label="See all activity" />}>
-      {activity.isError ? (
+      {activity.isLoadingError ? (
         <ErrorAlert
           title="Could not load activity"
           message={errorMessage(activity.error)}
@@ -262,7 +262,7 @@ function EndpointPanel() {
       </List>
       {credentials.isPending ? (
         <Skeleton className="mt-1.5 h-14" />
-      ) : credentials.isError ? (
+      ) : credentials.isLoadingError ? (
         <ErrorAlert
           className="mt-1.5"
           title="Could not load credentials"

@@ -93,7 +93,7 @@ function CredentialsPanel({ onCreate }: { onCreate: () => void }) {
 
   return (
     <Panel title="Credentials" description="A token is shown once, when you create it">
-      {credentials.isError ? (
+      {credentials.isLoadingError ? (
         <ErrorAlert
           title="Could not load credentials"
           message={errorMessage(credentials.error)}
@@ -344,7 +344,7 @@ function ToolExposurePanel() {
 
   return (
     <Panel title="Tool exposure" description="How clients see your tools">
-      {settings.isError ? (
+      {settings.isLoadingError ? (
         <ErrorAlert
           title="Could not load this setting"
           message={errorMessage(settings.error)}
@@ -379,7 +379,7 @@ function ConnectedAppsPanel() {
   const apps = useConnectedApps();
   return (
     <Panel title="Connected apps" description="MCP clients that signed in with your account">
-      {apps.isError ? (
+      {apps.isLoadingError ? (
         <ErrorAlert
           title="Could not load connected apps"
           message={errorMessage(apps.error)}

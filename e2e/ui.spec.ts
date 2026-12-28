@@ -236,4 +236,88 @@ test.describe("web pages", () => {
     await expect(page.getByText("Pick a starting point")).toBeVisible();
     expect(await page.evaluate(() => [...document.querySelectorAll("input")].some((input) => input.value === "half-typed-token"))).toBe(false);
   });
+
+  const failing = { status: 500, json: { error: { code: "internal", message: "Database is busy" } } };
+  const READS = ["/me", "/connections", `/connections/${connection.id}`, `/connections/${connection.id}/capabilities`, "/tools", "/gateway/credentials", "/me/gateway-settings", "/client-apps", "/activity"];
+  const allFail = (except: string[] = []) =>
+    Object.fromEntries(READS.filter((path) => !except.includes(path)).map((path) => [`GET ${path}`, failing]));
+  /** Data counts as fresh for 5 minutes; after that, a network that comes back loads it again. */
+  async function reconnectLater(page: Page) {
+    await page.clock.runFor(6 * 60_000);
+    await page.context().setOffline(true);
+    await page.context().setOffline(false);
+  }
+
+  // spec: ui-redesign.AC-008
+  test("a failed refresh keeps a half-filled form and the loaded lists", async ({ page }) => {
+    await page.clock.install();
+    await fakeApi(page);
+    await page.goto("/connections/new");
+    await page.getByRole("button", { name: /Custom/ }).click();
+    await page.getByLabel("Display name").fill("Typed name");
+    await page.unrouteAll();
+    await fakeApi(page, allFail());
+    await reconnectLater(page);
+    const notice = page.getByText("Could not refresh.");
+    await expect(async () => {
+      await page.clock.runFor(1000);
+      await expect(notice).toBeVisible({ timeout: 100 });
+    }).toPass({ timeout: 20_000 });
+    await expect(page.getByLabel("Display name")).toHaveValue("Typed name");
+    await page.getByRole("link", { name: "Connections", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Notion" })).toBeVisible();
+  });
+
+  // spec: ui-redesign.AC-009
+  test("every page shows a failed load in place and can try again", async ({ page }) => {
+    await page.clock.install();
+    for (const [path, title] of [["/dashboard", "Overview"], ["/connections", "Connections"], [`/connections/${connection.id}`, null], ["/gateway", "Gateway"], ["/explorer", "Explorer"], ["/activity", "Activity"]] as const) {
+      await page.unrouteAll();
+      await fakeApi(page, allFail(["/me"]));
+      await page.goto(path);
+      const retry = page.getByRole("button", { name: "Try again" });
+      // Each read is tried four times before it counts as failed.
+      await expect(async () => {
+        await page.clock.runFor(1000);
+        expect(await page.locator("main [aria-busy], main .ds-skeleton").count()).toBe(0);
+        await expect(retry.first()).toBeVisible({ timeout: 100 });
+      }).toPass({ timeout: 20_000 });
+      if (title) await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
+      await page.unrouteAll();
+      await fakeApi(page);
+      while (await retry.count()) {
+        const before = await retry.count();
+        await retry.first().click();
+        await expect.poll(() => retry.count(), { message: path }).toBeLessThan(before);
+      }
+    }
+  });
+
+  // spec: ui-redesign.R-012
+  test("an ended session leads to the sign-in page", async ({ page }) => {
+    await fakeApi(page);
+    await page.goto("/explorer");
+    await expect(page.getByText("Runs search")).toBeVisible();
+    await page.unrouteAll();
+    await page.route("**/api/v1/**", (route) => route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Sign in" } } }));
+    // The account itself still counts as fresh, so only the activity request finds out.
+    await page.getByRole("link", { name: "Activity", exact: true }).click();
+    await expect(page).toHaveURL(/\/login\?next=%2Factivity/);
+  });
+
+  // spec: ui-redesign.R-013
+  test("search says that it is loading or could not load", async ({ page }) => {
+    await page.clock.install();
+    await fakeApi(page, { "GET /tools": failing });
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("dialog");
+    await expect(search.getByText("Loading tools…")).toBeVisible();
+    await expect(search.getByRole("option", { name: /Notion/ })).toBeVisible();
+    await expect(async () => {
+      await page.clock.runFor(1000);
+      await expect(search.getByText("Could not load tools.")).toBeVisible({ timeout: 100 });
+    }).toPass({ timeout: 20_000 });
+  });
 });

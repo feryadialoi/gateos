@@ -28,7 +28,7 @@ function AccountPanel() {
   const me = useMe();
   return (
     <Panel title="Account" className="lg:col-span-2">
-      {me.isError ? (
+      {me.isLoadingError ? (
         <ErrorAlert
           title="Could not load your account"
           message={errorMessage(me.error)}

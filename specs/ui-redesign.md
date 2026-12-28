@@ -34,3 +34,11 @@ from DesignOS, the shared UI library that AgentOS and MemoryOS can use too. Aske
   - AC-006: Given a tool `notion__search`, when it is chosen in search, then the Explorer opens
     showing that tool.
 - R-009: A page that holds a token starts empty when the user comes back to it.
+- R-010: When loaded data cannot be refreshed, the page keeps it, and what the user typed, and says so.
+  - AC-008: Given a half-filled connection form, when the network returns and the server fails, then the
+    form still holds the text and a message says the data is not fresh.
+- R-011: Data that cannot be loaded shows an error where it belongs, in plain words, with a way to try again.
+  - AC-009: Given a server that fails, when each page is opened, then its title and the error are shown,
+    and Try again loads the data once the server works.
+- R-012: When the session has ended, the next refresh leads to the sign-in page and back.
+- R-013: Search says when connections or tools are still loading or could not be loaded.

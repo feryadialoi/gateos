@@ -27,7 +27,7 @@ export function ActivityPage() {
             <Skeleton key={i} className="h-12" />
           ))}
         </div>
-      ) : items.length === 0 && activity.isError ? (
+      ) : activity.isLoadingError ? (
         <ErrorAlert
           title="Could not load activity"
           message={errorMessage(activity.error)}

@@ -60,7 +60,7 @@ export function ConnectionsPage() {
             <Skeleton key={i} className="h-16" />
           ))}
         </div>
-      ) : connections.isError ? (
+      ) : connections.isLoadingError ? (
         <ErrorAlert
           title="Could not load connections"
           message={errorMessage(connections.error)}

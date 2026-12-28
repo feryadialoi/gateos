@@ -45,6 +45,10 @@ export function initials(name: string | null | undefined): string {
 }
 
 export function errorMessage(error: unknown): string {
+  // What fetch throws without an answer, as Chrome, Safari and Firefox word it.
+  if (error instanceof TypeError && /failed to fetch|load failed|networkerror/i.test(error.message)) {
+    return "GateOS did not answer. Check your internet connection.";
+  }
   if (error instanceof Error) return error.message || "Something went wrong";
   return "Something went wrong";
 }

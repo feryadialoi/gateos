@@ -96,8 +96,9 @@ export function ConnectionDetail() {
     );
   }
 
-  if (connection.isError) {
-    const missing = connection.error instanceof ApiError && connection.error.status === 404;
+  // A failed refresh keeps the page, unless the connection is gone.
+  const missing = connection.error instanceof ApiError && connection.error.status === 404;
+  if (connection.isLoadingError || missing) {
     return missing ? (
       <Panel>
         <EmptyState
@@ -118,7 +119,10 @@ export function ConnectionDetail() {
       <ErrorAlert
         title="Could not load this connection"
         message={errorMessage(connection.error)}
-        onRetry={() => void connection.refetch()}
+        onRetry={() => {
+          void connection.refetch();
+          if (capabilities.isLoadingError) void capabilities.refetch();
+        }}
         retrying={connection.isRefetching}
       />
     );
@@ -217,7 +221,7 @@ export function ConnectionDetail() {
             </Button>
           }
         >
-          {capabilities.isError && !(capabilities.error instanceof ApiError && capabilities.error.status === 404) ? (
+          {capabilities.isLoadingError && !(capabilities.error instanceof ApiError && capabilities.error.status === 404) ? (
             <ErrorAlert
               title="Could not load capabilities"
               message={errorMessage(capabilities.error)}

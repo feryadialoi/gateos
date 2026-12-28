@@ -8,6 +8,7 @@ import { useEffect } from "react";
 import { Topbar } from "@/components/layout/topbar";
 import { GateMark } from "@/components/layout/wordmark";
 import { ApiError } from "@/lib/api/client";
+import { errorMessage } from "@/lib/format";
 import { useMe } from "@/lib/queries";
 
 const pages = [
@@ -25,7 +26,7 @@ const endPages = [{ label: "Settings", href: "/settings", icon: Settings }];
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { status, error, refetch, isRefetching } = useMe();
+  const { status, error, isLoadingError, refetch, isRefetching } = useMe();
   const unauthorized = error instanceof ApiError && error.status === 401;
 
   useEffect(() => {
@@ -42,12 +43,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (error) {
+  // Any other failed refresh keeps the page, and what the user typed on it.
+  if (unauthorized || isLoadingError) {
     return (
       <div className="grid min-h-dvh place-items-center p-6">
         <ErrorAlert
-          title={unauthorized ? "Session expired" : undefined}
-          message={unauthorized ? "Sign in again to continue." : error.message}
+          title={unauthorized ? "Session expired" : "Could not check your session"}
+          message={unauthorized ? "Sign in again to continue." : errorMessage(error)}
           onRetry={() => void refetch()}
           retrying={isRefetching}
           className="w-full max-w-md"

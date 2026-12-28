@@ -1,11 +1,29 @@
 "use client";
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { Toaster } from "sonner";
+import { toast, Toaster } from "sonner";
+import { ApiError } from "@/lib/api/client";
+import { qk } from "@/lib/queries";
 import { followSystemTheme, useTheme } from "@/lib/theme";
 
-const queryClient = new QueryClient({
+const queryCache = new QueryCache({
+  onError: (error, query) => {
+    const status = error instanceof ApiError ? error.status : null;
+    if (status === 401) {
+      // The session ended. Checking `me` again makes the shell go to the sign-in page.
+      if (query.queryKey[0] !== qk.me[0]) void queryClient.invalidateQueries({ queryKey: qk.me });
+      return;
+    }
+    // Pages show the error when they have no data (first load), when the item is
+    // gone (404), and for "Show older". The rest keep their data and need a notice.
+    if (query.state.data === undefined || status === 404 || query.state.fetchMeta?.fetchMore) return;
+    toast.error("Could not refresh. You see the data from the last time it loaded.", { id: "refresh-failed" });
+  },
+});
+
+const queryClient: QueryClient = new QueryClient({
+  queryCache,
   defaultOptions: {
     queries: {
       staleTime: 5 * 60 * 1000,
