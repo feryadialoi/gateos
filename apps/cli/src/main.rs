@@ -6,11 +6,14 @@
 //! gateos login      sign in through the browser (ADR-0008)
 //! gateos logout     revoke this session and forget the token
 //! gateos whoami     show the signed-in account
+//! gateos connections  list, test, switch or open the connections
+//! gateos activity   the latest calls of tools
 //! ```
 
 mod api;
 mod app;
 mod auth;
+mod commands;
 mod ui;
 
 use std::path::PathBuf;
@@ -47,6 +50,22 @@ enum Command {
     Logout,
     /// Print the signed-in account.
     Whoami,
+    /// List the connections, or test, switch or open one by its slug.
+    Connections {
+        #[command(subcommand)]
+        action: Option<commands::Action>,
+        /// One line of JSON, for other programs.
+        #[arg(long, global = true)]
+        json: bool,
+    },
+    /// The latest calls of tools through the gateway, newest first.
+    Activity {
+        #[arg(long, default_value_t = 20, value_parser = clap::value_parser!(u8).range(1..=100))]
+        limit: u8,
+        /// One line of JSON, for other programs.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -89,14 +108,14 @@ async fn main() -> Result<()> {
             println!("Signed out of {server}");
         }
         Command::Whoami => {
-            let token = match standalone {
-                true => None,
-                false => {
-                    Some(auth::load_token(&server)?.context("not signed in: run `gateos login`")?)
-                }
-            };
-            let me = api::Client::new(server.clone(), token).me().await?;
+            let me = signed_in(&server, standalone)?.me().await?;
             println!("{} <{}> on {server}", me.display_name, me.email);
+        }
+        Command::Connections { action, json } => {
+            commands::connections(&signed_in(&server, standalone)?, action, json).await?;
+        }
+        Command::Activity { limit, json } => {
+            commands::activity(&signed_in(&server, standalone)?, limit.into(), json).await?;
         }
         Command::Tui => {
             let token = match standalone {
@@ -110,6 +129,15 @@ async fn main() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The client of the person who has signed in before.
+fn signed_in(server: &url::Url, standalone: bool) -> Result<api::Client> {
+    let token = match standalone {
+        true => None,
+        false => Some(auth::load_token(server)?.context("not signed in: run `gateos login`")?),
+    };
+    Ok(api::Client::new(server.clone(), token))
 }
 
 struct Target {

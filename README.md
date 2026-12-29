@@ -93,7 +93,11 @@ Production deployment: `docs/deployment.md`.
 make install-standalone                    # installs the `gateos` program
 gateos login                               # browser sign-in, token kept in the OS keychain
 gateos tui                                 # dashboard, connections, explorer, gateway, activity
+gateos connections                         # which connections work; also test, enable, disable, open <slug>
+gateos activity                            # the latest calls of tools
 ```
+
+`connections` and `activity` take `--json` for other programs.
 
 `--server` / `GATEOS_URL` picks the web origin. Without them the CLI uses a running
 `gateos standalone` on port 8180, which needs no login, else `http://127.0.0.1:4300`.

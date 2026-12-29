@@ -46,6 +46,8 @@ pub struct Connection {
     pub transport_type: String,
     pub auth_type: String,
     pub enabled: bool,
+    #[serde(default)]
+    pub has_credential: bool,
     pub slug: String,
     #[serde(default)]
     pub last_test_at: Option<String>,
@@ -130,6 +132,8 @@ pub struct NamespacedTool {
 #[derive(Debug, Clone, Deserialize)]
 pub struct AuditEvent {
     pub action: String,
+    #[serde(default)]
+    pub resource_id: Option<String>,
     #[serde(default)]
     pub resource_type: Option<String>,
     #[serde(default)]
