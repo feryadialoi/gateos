@@ -52,7 +52,7 @@ export default function ManualOfOperationPage() {
             Connect your MCP servers to GateOS, then reach their tools from any MCP
             client through one endpoint.{" "}
             {standalone
-              ? "Everything stays on this computer."
+              ? "Your connections and their secrets are saved on this computer only."
               : "Your connections and credentials belong to your account only."}
           </p>
         </div>

@@ -70,13 +70,30 @@ cd apps/cli
 cargo run -- login     # opens the browser at /auth/cli/authorize, waits on 127.0.0.1:<random port>
 cargo run -- tui       # the terminal UI; `whoami` and `logout` are also available
 cargo run -- --server https://gateos.example.com tui
-cargo install --path . # installs `gateos` into ~/.cargo/bin
+make -C ../.. install-standalone # installs `gateos` into ~/.cargo/bin
 ```
 
 The `gateos` client talks only to the management API with `Authorization: Bearer <session token>`
 (ADR-0008). The token lives in the OS keychain under service `gateos`, account =
 server origin. On macOS every rebuild changes the binary's signature, so the first run
 after a rebuild shows a keychain prompt; choose "Always Allow" or run `login` again.
+
+A release build holds the web UI, so it needs `make web-export` first (the Make targets do it). A
+debug build reads `apps/web/out` while it runs.
+
+## Standalone mode (ADR-0012)
+
+```bash
+make standalone                            # builds and runs `gateos standalone --open`
+cd apps/server && cargo nextest run --features standalone  # the server tests on SQLite
+make check-cli                             # format, lint and tests of the `gateos` program
+```
+
+- With the feature and no `GATEOS_TEST_DATABASE_URL`, the tests use SQLite files under `target/tmp`.
+  With it, they use PostgreSQL. Run both after changing a query.
+- Queries go through `platform::db`: PostgreSQL SQL, written once. Do not use casts, `make_interval`
+  or other PostgreSQL-only syntax in them.
+- A schema change needs a file in `migrations/` **and** one in `migrations-sqlite/`.
 
 ## End-to-end tests
 

@@ -41,6 +41,7 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
 
 fn draw_header(frame: &mut Frame, app: &App, area: Rect) {
     let who = match &app.user {
+        Some(u) if u.standalone => format!("{} · {} ", u.display_name, server_label(app)),
         Some(u) => format!("{} · {} ", u.email, server_label(app)),
         None => format!("{} ", server_label(app)),
     };
@@ -525,7 +526,13 @@ fn draw_gateway(frame: &mut Frame, app: &mut App, area: Rect) {
         })
         .collect();
     if rows.is_empty() {
-        let msg = "No gateway credentials. Press n to create one for an MCP client.";
+        let msg = match &app.user {
+            Some(u) if u.standalone => format!(
+                "No credential needed. Point an MCP client on this computer at {}mcp",
+                app.server()
+            ),
+            _ => "No gateway credentials. Press n to create one for an MCP client.".into(),
+        };
         frame.render_widget(Paragraph::new(msg).fg(DIM).block(block), area);
         return;
     }

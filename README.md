@@ -51,6 +51,30 @@ MCP client (Claude, Cursor, …) ── /mcp ┘            │
 
 ## 🚀 Quick start
 
+### On your own computer, without sign-in
+
+```bash
+make install-standalone                    # builds the `gateos` program (needs Rust and Node.js)
+gateos standalone --open                   # web UI on http://127.0.0.1:8180
+```
+
+That is all: one program with the web UI and SQLite inside. No Docker, no `.env`, no Google
+client. An MCP client on the same computer needs only the URL, no token:
+
+```json
+{ "mcpServers": { "gateos": { "url": "http://127.0.0.1:8180/mcp" } } }
+```
+
+Connections, their secrets (encrypted) and the activity log are in `~/.gateos`. Keep
+`encryption.key` with the database: without it the saved secrets cannot be read. `--port` and
+`--data-dir` change the defaults.
+
+The server listens on 127.0.0.1 only and refuses requests from websites. Any program or other
+user account **on this computer** can use the tools you connect: that is the price of having no
+sign-in (ADR-0012).
+
+### With accounts, for development
+
 ```bash
 docker compose up -d postgres              # PostgreSQL on host port 15432
 cp .env.example apps/server/.env           # set GATEOS_ENCRYPTION_KEY (openssl rand -base64 32)
@@ -66,12 +90,13 @@ Production deployment: `docs/deployment.md`.
 ## 💻 Terminal UI
 
 ```bash
-cd apps/cli && cargo install --path .     # installs the `gateos` binary
+make install-standalone                    # installs the `gateos` program
 gateos login                               # browser sign-in, token kept in the OS keychain
 gateos tui                                 # dashboard, connections, explorer, gateway, activity
 ```
 
-`--server` / `GATEOS_URL` picks the web origin (default `http://127.0.0.1:4300`).
+`--server` / `GATEOS_URL` picks the web origin. Without them the CLI uses a running
+`gateos standalone` on port 8180, which needs no login, else `http://127.0.0.1:4300`.
 Login flow: ADR-0008.
 
 ## 🤖 Using the gateway

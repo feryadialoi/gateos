@@ -1,6 +1,7 @@
 //! GateOS command-line client.
 //!
 //! ```text
+//! gateos standalone  run GateOS on this computer, without sign-in (ADR-0012)
 //! gateos tui        open the terminal UI (signs in first if needed)
 //! gateos login      sign in through the browser (ADR-0008)
 //! gateos logout     revoke this session and forget the token
@@ -12,8 +13,11 @@ mod app;
 mod auth;
 mod ui;
 
+use std::path::PathBuf;
+
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
+use gateos_server::standalone;
 use ratatui::crossterm::event::{self, Event};
 use tokio::sync::mpsc;
 
@@ -22,14 +26,10 @@ use app::{App, Msg};
 #[derive(Parser)]
 #[command(name = "gateos", version, about = "GateOS command-line client")]
 struct Cli {
-    /// GateOS web URL (the origin you sign in at in the browser).
-    #[arg(
-        long,
-        env = "GATEOS_URL",
-        default_value = "http://127.0.0.1:4300",
-        global = true
-    )]
-    server: url::Url,
+    /// Web URL of the GateOS to talk to; `standalone` does not use it. Without it: the
+    /// standalone GateOS on this computer if it runs, else http://127.0.0.1:4300.
+    #[arg(long, env = "GATEOS_URL", global = true)]
+    server: Option<url::Url>,
 
     #[command(subcommand)]
     command: Command,
@@ -37,6 +37,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Run GateOS on this computer: no sign-in, no database, no other programs.
+    Standalone(StandaloneArgs),
     /// Open the terminal UI (signs in through the browser first if needed).
     Tui,
     /// Sign in through the browser and store the session in the OS keychain.
@@ -47,19 +49,39 @@ enum Command {
     Whoami,
 }
 
+#[derive(clap::Args)]
+struct StandaloneArgs {
+    /// Port on 127.0.0.1 for the web UI and the MCP endpoint.
+    #[arg(long, default_value_t = standalone::DEFAULT_PORT)]
+    port: u16,
+    /// Folder of the database and the encryption key [default: ~/.gateos]
+    #[arg(long)]
+    data_dir: Option<PathBuf>,
+    /// Open the web UI in the browser.
+    #[arg(long)]
+    open: bool,
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let server = origin(&cli.server)?;
+    if let Command::Standalone(args) = cli.command {
+        return run_standalone(args).await;
+    }
+    let Target { server, standalone } = target(cli.server.as_ref()).await?;
 
     match cli.command {
+        Command::Standalone(_) => unreachable!("handled above"),
+        Command::Login | Command::Logout if standalone => {
+            println!("{server} runs without sign-in. Open it with `gateos tui` or in the browser.");
+        }
         Command::Login => {
             login(&server).await?;
         }
         Command::Logout => {
             if let Some(token) = auth::load_token(&server)? {
                 // Best effort: the token is forgotten locally either way.
-                if let Err(e) = api::Client::new(server.clone(), token).logout().await {
+                if let Err(e) = api::Client::new(server.clone(), Some(token)).logout().await {
                     eprintln!("warning: server-side logout failed: {e}");
                 }
             }
@@ -67,18 +89,79 @@ async fn main() -> Result<()> {
             println!("Signed out of {server}");
         }
         Command::Whoami => {
-            let token = auth::load_token(&server)?.context("not signed in: run `gateos login`")?;
+            let token = match standalone {
+                true => None,
+                false => {
+                    Some(auth::load_token(&server)?.context("not signed in: run `gateos login`")?)
+                }
+            };
             let me = api::Client::new(server.clone(), token).me().await?;
             println!("{} <{}> on {server}", me.display_name, me.email);
         }
         Command::Tui => {
-            let token = match auth::load_token(&server)? {
-                Some(token) => token,
-                None => login(&server).await?,
+            let token = match standalone {
+                true => None,
+                false => Some(match auth::load_token(&server)? {
+                    Some(token) => token,
+                    None => login(&server).await?,
+                }),
             };
             run_tui(api::Client::new(server, token)).await?;
         }
     }
+    Ok(())
+}
+
+struct Target {
+    server: url::Url,
+    standalone: bool,
+}
+
+/// The server to talk to: the given one, else a standalone GateOS running on its
+/// usual port, else the local development server.
+async fn target(given: Option<&url::Url>) -> Result<Target> {
+    let local = format!("http://127.0.0.1:{}", standalone::DEFAULT_PORT);
+    let server = match given {
+        Some(url) => origin(url)?,
+        None => url::Url::parse(&local)?,
+    };
+    let standalone = api::is_standalone(&server).await;
+    if given.is_none() && !standalone {
+        return Ok(Target {
+            server: url::Url::parse("http://127.0.0.1:4300")?,
+            standalone,
+        });
+    }
+    Ok(Target { server, standalone })
+}
+
+async fn run_standalone(args: StandaloneArgs) -> Result<()> {
+    let data_dir = match args.data_dir {
+        Some(folder) => std::path::absolute(folder)?,
+        None => std::env::home_dir()
+            .context("no home folder found: choose a folder with --data-dir")?
+            .join(".gateos"),
+    };
+    let _telemetry = gateos_server::platform::telemetry::init("warn", "text");
+    let server = standalone::Server::start(standalone::Options {
+        port: args.port,
+        data_dir: data_dir.clone(),
+    })
+    .await?;
+    let url = server.url().to_string();
+    println!("GateOS is running at {url}");
+    println!("MCP endpoint: {url}/mcp");
+    println!("Data: {}", data_dir.display());
+    println!("Press Ctrl+C to stop.");
+    if args.open
+        && let Err(e) = open::that(&url)
+    {
+        eprintln!("could not open a browser: {e}");
+    }
+    server
+        .run(gateos_server::bootstrap::shutdown_signal())
+        .await?;
+    println!("Stopped.");
     Ok(())
 }
 
@@ -91,7 +174,9 @@ fn origin(url: &url::Url) -> Result<url::Url> {
 async fn login(server: &url::Url) -> Result<String> {
     let token = auth::login(server).await?;
     auth::store_token(server, &token)?;
-    let me = api::Client::new(server.clone(), token.clone()).me().await?;
+    let me = api::Client::new(server.clone(), Some(token.clone()))
+        .me()
+        .await?;
     eprintln!("Signed in as {} <{}>", me.display_name, me.email);
     Ok(token)
 }
@@ -146,4 +231,40 @@ async fn run_tui(client: api::Client) -> Result<()> {
     .await;
     ratatui::restore();
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: standalone-mode.AC-013
+    #[tokio::test]
+    async fn a_standalone_server_is_used_without_a_token() {
+        let folder = std::env::temp_dir().join(format!("gateos-cli-test-{}", std::process::id()));
+        let server = standalone::Server::start(standalone::Options {
+            port: 0,
+            data_dir: folder.clone(),
+        })
+        .await
+        .unwrap();
+        let url: url::Url = server.url().parse().unwrap();
+        // The same server with a sign-in answers 401.
+        let mut hosted = server.state.clone();
+        hosted.local_user = None;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let hosted_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            axum::serve(listener, gateos_server::bootstrap::build_router(hosted)).await
+        });
+        tokio::spawn(server.run(std::future::pending()));
+
+        let found = target(Some(&url)).await.unwrap();
+        assert!(found.standalone);
+        let me = api::Client::new(found.server, None).me().await.unwrap();
+        assert_eq!(me.display_name, "Local user");
+
+        let hosted_url: url::Url = hosted_url.parse().unwrap();
+        assert!(!target(Some(&hosted_url)).await.unwrap().standalone);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

@@ -32,7 +32,7 @@ pub async fn serve(request: Request) -> Response {
         Some(page) => (StatusCode::NOT_FOUND, Html(page.data)).into_response(),
         None => (
             StatusCode::NOT_FOUND,
-            "The web UI is not part of this build. Build it with `make standalone`.",
+            "The web UI is not part of this build. Build it with `make web-export`.",
         )
             .into_response(),
     }

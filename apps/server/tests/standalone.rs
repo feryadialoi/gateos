@@ -356,7 +356,7 @@ async fn it_serves_the_web_ui() {
 
     let exported = Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/out/dashboard.html");
     if !exported.exists() {
-        eprintln!("skipping the pages: the web UI is not exported (make standalone-build)");
+        eprintln!("skipping the pages: the web UI is not exported (make web-export)");
         app.stop().await;
         return;
     }

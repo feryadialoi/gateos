@@ -11,6 +11,8 @@ name = "gateos"
 path = "src/main.rs"
 
 [dependencies]
+# `gateos standalone` is the whole server in this program (ADR-0012).
+gateos-server = { path = "../server", features = ["standalone"] }
 ratatui = "0.30"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -25,6 +27,13 @@ sha2 = "0.10"
 base64 = "0.22"
 url = "2"
 
+[dev-dependencies]
+axum = "0.8"
+
 [profile.release]
 lto = "thin"
 strip = true
+
+# macOS 27 does not load stripped macro libraries, and they are not shipped.
+[profile.release.build-override]
+strip = "none"

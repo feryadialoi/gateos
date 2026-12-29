@@ -39,8 +39,8 @@ function StandalonePanel() {
   return (
     <Panel title="Runs on this computer">
       <p className="text-[13px] text-muted">
-        There is no account and nothing to sign in to. Your connections, their secrets and the activity log stay in the data
-        folder, which GateOS names when it starts.
+        There is no account and nothing to sign in to. Your connections, their secrets and the activity log are saved in the
+        data folder on this computer. GateOS prints where it is when it starts.
       </p>
       <Note className="mt-3" icon={<ShieldAlert aria-hidden />}>
         Every program on this computer can use the tools you connect. Other computers and websites cannot.

@@ -31,6 +31,9 @@ pub type ApiResult<T> = Result<T, ApiError>;
 pub struct User {
     pub email: String,
     pub display_name: String,
+    /// The server runs without sign-in (ADR-0012).
+    #[serde(default)]
+    pub standalone: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -164,11 +167,12 @@ struct NewCredential<'a> {
 pub struct Client {
     http: reqwest::Client,
     base: url::Url,
-    token: String,
+    /// `None` for a standalone server, which has no sign-in.
+    token: Option<String>,
 }
 
 impl Client {
-    pub fn new(base: url::Url, token: String) -> Self {
+    pub fn new(base: url::Url, token: Option<String>) -> Self {
         Self {
             http: http_client(),
             base,
@@ -203,7 +207,10 @@ impl Client {
             .base
             .join(path)
             .map_err(|e| ApiError::Network(e.to_string()))?;
-        let mut request = self.http.request(method, url).bearer_auth(&self.token);
+        let mut request = self.http.request(method, url);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
         if let Some(body) = body {
             request = request.json(&body);
         }
@@ -327,6 +334,23 @@ impl Client {
         self.raw(reqwest::Method::POST, "/auth/logout", None)
             .await?;
         Ok(())
+    }
+}
+
+/// Whether a standalone server answers at `base`: only that one tells who the
+/// user is without a token (ADR-0012).
+pub async fn is_standalone(base: &url::Url) -> bool {
+    let Ok(url) = base.join("/api/v1/me") else {
+        return false;
+    };
+    let request = http_client()
+        .get(url)
+        .timeout(std::time::Duration::from_secs(5));
+    match request.send().await {
+        Ok(response) if response.status().is_success() => {
+            response.json::<User>().await.is_ok_and(|me| me.standalone)
+        }
+        _ => false,
     }
 }
 
