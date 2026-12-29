@@ -64,7 +64,7 @@ pub fn build_router(state: AppState) -> Router {
         crate::platform::metrics::instrument,
     );
 
-    Router::new()
+    let router = Router::new()
         .merge(crate::modules::identity::interfaces::routes())
         .merge(crate::modules::audit::interfaces::routes())
         .merge(crate::modules::connections::interfaces::routes())
@@ -76,6 +76,36 @@ pub fn build_router(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(security_headers))
         .layer(instrument)
         // JSON 404 keeps the contract's error shape consistent everywhere.
-        .fallback(fallback_404)
-        .with_state(state)
+        .fallback(fallback_404);
+
+    #[cfg(feature = "standalone")]
+    let router = match state.local_user {
+        Some(_) => crate::standalone::extend(router, &state),
+        None => router,
+    };
+    router.with_state(state)
+}
+
+/// Completes on Ctrl+C, or SIGTERM on Unix.
+pub async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("install ctrl_c handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("shutdown signal received");
 }

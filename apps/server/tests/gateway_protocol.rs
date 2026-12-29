@@ -76,7 +76,13 @@ async fn gateway_end_to_end_with_stub_upstream() {
 
     let alice = provision_user(&state.pool, &format!("gw-{tag}@test.local")).await;
 
-    // 1. Unauthenticated request is rejected.
+    // 1. Unauthenticated request is rejected, on the API too.
+    // spec: standalone-mode.AC-002
+    let me = gateos_server::bootstrap::build_router(state.clone())
+        .oneshot(Request::get("/api/v1/me").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
     let (status, _, _) = post_mcp(
         &state,
         &[],

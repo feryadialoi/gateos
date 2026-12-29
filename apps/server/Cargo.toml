@@ -23,7 +23,7 @@ path = "tests/main.rs"
 [features]
 # The local, single-user program (ADR-0012): SQLite, no sign-in, web UI inside.
 # Only `gateos-cli` turns it on. The hosted server must never have it.
-standalone = ["sqlx/sqlite", "sqlx/json"]
+standalone = ["sqlx/sqlite", "sqlx/json", "dep:rust-embed"]
 
 [dependencies]
 axum = { version = "0.8", features = ["json"] }
@@ -71,6 +71,9 @@ opentelemetry-otlp = { version = "0.33.1", default-features = false, features = 
 tracing-opentelemetry = { version = "0.34.0", default-features = false }
 # Embedded JavaScript sandbox for gateway code mode (ADR-0010).
 rquickjs = "0.15.0"
+
+# The exported web UI inside the standalone binary (ADR-0012).
+rust-embed = { version = "8.14", features = ["mime-guess"], optional = true }
 
 [dev-dependencies]
 # kept minimal; integration tests reuse the crate itself

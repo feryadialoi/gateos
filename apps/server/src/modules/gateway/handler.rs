@@ -107,24 +107,13 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
 
     // ---- 2) Bearer authentication: static gateway credentials OR client-app
     // OAuth grants (SSO-consented), resolved by prefix then hash lookup.
-    let bearer = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-
-    let caller = match bearer {
-        Some(token) => match resolve_caller(&state, token).await {
-            Ok(Some(caller)) => caller,
-            Ok(None) => return unauthorized_response(&state),
-            Err(e) => return e.into_response(),
-        },
-        None => return unauthorized_response(&state),
+    let caller = match authenticate(&state, &headers).await {
+        Ok(caller) => caller,
+        Err(response) => return *response,
     };
 
     // ---- 3) Per-credential rate limit (keyed by the presented secret's hash).
-    if !state.core.rate_limiter.check(&caller.rate_key) {
+    if !caller.within_rate_limit(&state) {
         state.metrics.record_tool_call(ToolCallOutcome::Rejected);
         return (
             StatusCode::TOO_MANY_REQUESTS,
@@ -188,19 +177,9 @@ pub async fn post_mcp(State(state): State<AppState>, headers: HeaderMap, body: B
 /// OAuth challenge (agents start the flow from it).
 pub async fn get_mcp(State(state): State<AppState>, headers: HeaderMap) -> Response {
     // 1) Bearer authentication (oauth challenge on failure).
-    let bearer = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim)
-        .filter(|v| !v.is_empty());
-    let caller = match bearer {
-        Some(token) => match resolve_caller(&state, token).await {
-            Ok(Some(caller)) => caller,
-            Ok(None) => return unauthorized_response(&state),
-            Err(e) => return e.into_response(),
-        },
-        None => return unauthorized_response(&state),
+    let caller = match authenticate(&state, &headers).await {
+        Ok(caller) => caller,
+        Err(response) => return *response,
     };
 
     // 2) The stream continues an established session (owner bound);
@@ -278,8 +257,42 @@ fn origin_allowed(state: &AppState, origin: &str) -> bool {
 pub struct AuthedCaller {
     pub user_id: uuid::Uuid,
     pub via: String,
-    /// Rate-limit bucket: the presented secret's hash.
-    pub rate_key: String,
+    /// Rate-limit bucket: the presented secret's hash. `None` for the local user
+    /// of a standalone server, whose clients would all share one bucket.
+    pub rate_key: Option<String>,
+}
+
+impl AuthedCaller {
+    fn within_rate_limit(&self, state: &AppState) -> bool {
+        self.rate_key
+            .as_ref()
+            .is_none_or(|key| state.core.rate_limiter.check(key))
+    }
+}
+
+/// The caller of a /mcp request, or the response that refuses it. A token must be
+/// valid; without one only a standalone server answers, as its local user.
+async fn authenticate(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<AuthedCaller, Box<Response>> {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let caller = match bearer {
+        Some(token) => resolve_caller(state, token)
+            .await
+            .map_err(|e| Box::new(e.into_response()))?,
+        None => state.local_user().map(|user| AuthedCaller {
+            user_id: user.user_id,
+            via: "local".to_string(),
+            rate_key: None,
+        }),
+    };
+    caller.ok_or_else(|| Box::new(unauthorized_response(state)))
 }
 
 async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCaller>, ApiError> {
@@ -293,7 +306,7 @@ async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCa
             return Ok(Some(AuthedCaller {
                 user_id: credential.owner_user_id,
                 via: "api-key".to_string(),
-                rate_key: crate::platform::crypto::hash_token(token),
+                rate_key: Some(crate::platform::crypto::hash_token(token)),
             }));
         }
         Ok(None) => {}
@@ -310,7 +323,7 @@ async fn resolve_caller(state: &AppState, token: &str) -> Result<Option<AuthedCa
             Ok(Some(AuthedCaller {
                 user_id: grant.user_id,
                 via: grant.client_name,
-                rate_key: crate::platform::crypto::hash_token(token),
+                rate_key: Some(crate::platform::crypto::hash_token(token)),
             }))
         }
         Ok(None) => Ok(None),
@@ -814,7 +827,7 @@ async fn handle_run_code(
                 ..Default::default()
             }),
             Some(request) = requests.recv() => {
-                let answer = if !state.core.rate_limiter.check(&caller.rate_key) {
+                let answer = if !caller.within_rate_limit(state) {
                     Err("rate limited: too many tool calls this minute".to_string())
                 } else {
                     let arguments = request.arguments.as_object().cloned();

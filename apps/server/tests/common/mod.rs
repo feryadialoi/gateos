@@ -119,6 +119,8 @@ pub async fn app_state(database_url: &str) -> AppState {
         auth_limiter: Arc::new(gateos_server::platform::ratelimit::RateLimiter::per_minute(
             1000,
         )),
+        #[cfg(feature = "standalone")]
+        local_user: None,
     }
 }
 

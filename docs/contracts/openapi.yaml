@@ -118,7 +118,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/User" }
+              schema: { $ref: "#/components/schemas/Me" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /api/v1/me/sessions:
     delete:
@@ -651,6 +651,15 @@ components:
         display_name: { type: string }
         avatar_url: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
+    Me:
+      allOf:
+        - $ref: "#/components/schemas/User"
+        - type: object
+          required: [standalone]
+          properties:
+            standalone:
+              type: boolean
+              description: The server runs without sign-in, for one user on this computer (ADR-0012)
     ConnectionInput:
       type: object
       required: [display_name, server_url, auth_type]

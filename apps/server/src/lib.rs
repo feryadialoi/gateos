@@ -6,3 +6,5 @@ pub mod bootstrap;
 pub mod config;
 pub mod modules;
 pub mod platform;
+#[cfg(feature = "standalone")]
+pub mod standalone;

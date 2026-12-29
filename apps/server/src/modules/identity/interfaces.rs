@@ -31,6 +31,9 @@ impl FromRequestParts<AppState> for AuthUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        if let Some(user) = state.local_user() {
+            return Ok(user.clone());
+        }
         let token = match session_token_from_headers(&parts.headers) {
             Some(t) => t,
             None => return Err(ApiError::unauthorized()),
@@ -204,17 +207,25 @@ pub async fn logout(
     Ok(response)
 }
 
+#[derive(serde::Serialize)]
+pub struct Me {
+    #[serde(flatten)]
+    user: crate::modules::identity::domain::User,
+    /// Whether this server runs without sign-in (ADR-0012).
+    standalone: bool,
+}
+
 /// GET /api/v1/me
-pub async fn me(
-    State(state): State<AppState>,
-    user: AuthUser,
-) -> Result<Json<crate::modules::identity::domain::User>, ApiError> {
-    let profile = state
+pub async fn me(State(state): State<AppState>, user: AuthUser) -> Result<Json<Me>, ApiError> {
+    let user = state
         .identity
         .current_user_by_id(user.user_id)
         .await?
         .ok_or_else(ApiError::unauthorized)?;
-    Ok(Json(profile))
+    Ok(Json(Me {
+        user,
+        standalone: state.local_user().is_some(),
+    }))
 }
 
 /// DELETE /api/v1/me/sessions — "sign out everywhere".
