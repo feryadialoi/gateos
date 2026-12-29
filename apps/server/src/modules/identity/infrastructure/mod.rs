@@ -7,13 +7,14 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::domain::{IdentityError, User};
+use crate::platform::db::{self, Db};
 
 // ---------------------------------------------------------------------------
 // Users
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_google_user(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     subject: &str,
     email: &str,
     email_verified: bool,
@@ -23,15 +24,15 @@ pub async fn upsert_google_user(
     let mut tx = pool.begin().await?;
 
     // Find or create the external identity (stable key: provider + subject).
-    let existing_user: Option<Uuid> = sqlx::query_scalar(
+    let existing_user: Option<Uuid> = db::query_scalar(
         "SELECT user_id FROM external_identities WHERE provider = 'google' AND subject = $1",
     )
     .bind(subject)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut tx)
     .await?;
 
     let user = if let Some(user_id) = existing_user {
-        sqlx::query_as::<_, User>(
+        db::query_as::<User>(
             "UPDATE users SET display_name = COALESCE($2, display_name), \
              avatar_url = COALESCE($3, avatar_url), updated_at = now() \
              WHERE id = $1 RETURNING id, email, display_name, avatar_url, created_at",
@@ -39,7 +40,7 @@ pub async fn upsert_google_user(
         .bind(user_id)
         .bind(name)
         .bind(picture)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut tx)
         .await?
     } else {
         let display_name = name
@@ -48,14 +49,14 @@ pub async fn upsert_google_user(
 
         // Email is display data, not identity (ADR-0002); a unique violation here
         // means the same email is claimed by another Google account — rejected.
-        sqlx::query_as::<_, User>(
+        db::query_as::<User>(
             "INSERT INTO users (email, display_name, avatar_url) VALUES ($1, $2, $3) \
              RETURNING id, email, display_name, avatar_url, created_at",
         )
         .bind(email)
         .bind(&display_name)
         .bind(picture)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut tx)
         .await
         .map_err(|e| match &e {
             sqlx::Error::Database(db) if db.is_unique_violation() => IdentityError::EmailConflict,
@@ -63,7 +64,7 @@ pub async fn upsert_google_user(
         })?
     };
 
-    sqlx::query(
+    db::query(
         "INSERT INTO external_identities (user_id, provider, subject, email, email_verified) \
          VALUES ($1, 'google', $2, $3, $4) \
          ON CONFLICT (provider, subject) DO UPDATE SET email = EXCLUDED.email, \
@@ -73,7 +74,7 @@ pub async fn upsert_google_user(
     .bind(subject)
     .bind(email)
     .bind(email_verified)
-    .execute(&mut *tx)
+    .execute(&mut tx)
     .await?;
 
     tx.commit().await?;
@@ -85,14 +86,14 @@ pub async fn upsert_google_user(
 // ---------------------------------------------------------------------------
 
 pub async fn create_session(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     user_id: Uuid,
     token_hash: &str,
     user_agent: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(), IdentityError> {
     let expires_at = OffsetDateTime::now_utc() + ttl;
-    sqlx::query(
+    db::query(
         "INSERT INTO browser_sessions (user_id, token_hash, user_agent, expires_at) \
          VALUES ($1, $2, $3, $4)",
     )
@@ -107,10 +108,10 @@ pub async fn create_session(
 
 /// Full user record for a live session (used by GET /api/v1/me and the auth extractor).
 pub async fn resolve_session_user(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     token_hash: &str,
 ) -> Result<Option<User>, IdentityError> {
-    let row = sqlx::query_as::<_, User>(
+    let row = db::query_as::<User>(
         "SELECT u.id, u.email, u.display_name, u.avatar_url, u.created_at \
          FROM browser_sessions s JOIN users u ON u.id = s.user_id \
          WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND s.expires_at > now()",
@@ -123,8 +124,8 @@ pub async fn resolve_session_user(
 
 /// Revokes one session (logout). Revoked sessions must also be expired for
 /// double protection.
-pub async fn revoke_session(pool: &sqlx::PgPool, token_hash: &str) -> Result<(), IdentityError> {
-    sqlx::query(
+pub async fn revoke_session(pool: &Db, token_hash: &str) -> Result<(), IdentityError> {
+    db::query(
         "UPDATE browser_sessions SET revoked_at = now() \
          WHERE token_hash = $1 AND revoked_at IS NULL",
     )
@@ -135,8 +136,8 @@ pub async fn revoke_session(pool: &sqlx::PgPool, token_hash: &str) -> Result<(),
 }
 
 /// Revokes all sessions for a user ("sign out everywhere").
-pub async fn revoke_all_sessions(pool: &sqlx::PgPool, user_id: Uuid) -> Result<u64, IdentityError> {
-    let result = sqlx::query(
+pub async fn revoke_all_sessions(pool: &Db, user_id: Uuid) -> Result<u64, IdentityError> {
+    let result = db::query(
         "UPDATE browser_sessions SET revoked_at = now() \
          WHERE user_id = $1 AND revoked_at IS NULL",
     )
@@ -160,7 +161,7 @@ pub struct OAuthFlowState {
 }
 
 pub async fn save_flow_state(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     state: &str,
     pkce_verifier: &str,
     nonce: &str,
@@ -168,7 +169,7 @@ pub async fn save_flow_state(
     ttl: std::time::Duration,
 ) -> Result<Uuid, IdentityError> {
     let expires_at = OffsetDateTime::now_utc() + ttl;
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "INSERT INTO oauth_states (state, pkce_verifier, nonce, redirect_to, expires_at) \
          VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
@@ -186,10 +187,10 @@ pub async fn save_flow_state(
 /// (single-use). The caller then compares the `state` query parameter against
 /// the stored CSRF value.
 pub async fn take_flow_state(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     flow_id: Uuid,
 ) -> Result<Option<OAuthFlowState>, IdentityError> {
-    let row = sqlx::query_as::<_, OAuthFlowState>(
+    let row = db::query_as::<OAuthFlowState>(
         "DELETE FROM oauth_states WHERE id = $1 AND expires_at > now() \
          RETURNING id, state, pkce_verifier, nonce, redirect_to",
     )
@@ -204,7 +205,7 @@ pub async fn take_flow_state(
 // ---------------------------------------------------------------------------
 
 pub async fn save_cli_code(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     code_hash: &str,
     user_id: Uuid,
     code_challenge: &str,
@@ -212,10 +213,10 @@ pub async fn save_cli_code(
 ) -> Result<(), IdentityError> {
     let expires_at = OffsetDateTime::now_utc() + ttl;
     // Opportunistic cleanup keeps the table bounded without a background job.
-    sqlx::query("DELETE FROM cli_login_codes WHERE expires_at <= now()")
+    db::query("DELETE FROM cli_login_codes WHERE expires_at <= now()")
         .execute(pool)
         .await?;
-    sqlx::query(
+    db::query(
         "INSERT INTO cli_login_codes (code_hash, user_id, code_challenge, expires_at) \
          VALUES ($1, $2, $3, $4)",
     )
@@ -230,10 +231,10 @@ pub async fn save_cli_code(
 
 /// Deletes and returns a live code (single-use): `(user_id, code_challenge)`.
 pub async fn take_cli_code(
-    pool: &sqlx::PgPool,
+    pool: &Db,
     code_hash: &str,
 ) -> Result<Option<(Uuid, String)>, IdentityError> {
-    let row: Option<(Uuid, String)> = sqlx::query_as(
+    let row: Option<(Uuid, String)> = db::query_as(
         "DELETE FROM cli_login_codes WHERE code_hash = $1 AND expires_at > now() \
          RETURNING user_id, code_challenge",
     )

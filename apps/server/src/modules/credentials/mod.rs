@@ -8,7 +8,7 @@
 
 pub mod interfaces;
 
-use sqlx::PgPool;
+use crate::platform::db::{self, Db};
 use uuid::Uuid;
 
 // ---------------------------------------------------------------------------
@@ -121,11 +121,11 @@ impl From<GatewayCredentialsError> for crate::platform::ApiError {
 }
 
 pub struct GatewayCredentialService {
-    pool: PgPool,
+    pool: Db,
 }
 
 impl GatewayCredentialService {
-    pub fn new(pool: PgPool) -> Self {
+    pub fn new(pool: Db) -> Self {
         Self { pool }
     }
 
@@ -148,7 +148,7 @@ impl GatewayCredentialService {
         let token_hash = crate::platform::crypto::hash_token(&token);
         let token_prefix = crate::platform::crypto::token_prefix(&token);
 
-        let credential = sqlx::query_as::<_, GatewayCredential>(
+        let credential = db::query_as::<GatewayCredential>(
             "INSERT INTO gateway_credentials (owner_user_id, name, token_prefix, token_hash, expires_at) \
              VALUES ($1, $2, $3, $4, $5) \
              RETURNING id, name, token_prefix, revoked_at IS NOT NULL AS revoked, expires_at, last_used_at, revoked_at, created_at",
@@ -179,7 +179,7 @@ impl GatewayCredentialService {
         &self,
         owner_user_id: Uuid,
     ) -> Result<Vec<GatewayCredential>, GatewayCredentialsError> {
-        let rows = sqlx::query_as::<_, GatewayCredential>(
+        let rows = db::query_as::<GatewayCredential>(
             "SELECT id, name, token_prefix, revoked_at IS NOT NULL AS revoked, expires_at, last_used_at, revoked_at, created_at \
              FROM gateway_credentials WHERE owner_user_id = $1 ORDER BY created_at DESC",
         )
@@ -194,7 +194,7 @@ impl GatewayCredentialService {
         owner_user_id: Uuid,
         id: Uuid,
     ) -> Result<bool, GatewayCredentialsError> {
-        let result = sqlx::query(
+        let result = db::query(
             "UPDATE gateway_credentials SET revoked_at = now() \
              WHERE id = $1 AND owner_user_id = $2 AND revoked_at IS NULL",
         )
@@ -212,7 +212,7 @@ impl GatewayCredentialService {
         token: &str,
     ) -> Result<Option<GatewayCredentialVerifier>, GatewayCredentialsError> {
         let token_hash = crate::platform::crypto::hash_token(token);
-        let verifier = sqlx::query_as::<_, GatewayCredentialVerifier>(
+        let verifier = db::query_as::<GatewayCredentialVerifier>(
             "SELECT id, owner_user_id, token_hash, expires_at, revoked_at \
              FROM gateway_credentials \
              WHERE token_hash = $1 AND revoked_at IS NULL \
@@ -225,7 +225,7 @@ impl GatewayCredentialService {
     }
 
     pub async fn record_use(&self, id: Uuid) {
-        let _ = sqlx::query("UPDATE gateway_credentials SET last_used_at = now() WHERE id = $1")
+        let _ = db::query("UPDATE gateway_credentials SET last_used_at = now() WHERE id = $1")
             .bind(id)
             .execute(&self.pool)
             .await;

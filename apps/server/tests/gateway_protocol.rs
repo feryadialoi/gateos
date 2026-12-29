@@ -6,6 +6,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
+use gateos_server::platform::db::{self, Db};
+
 use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 
 const STUB_PORT: u16 = 19170;
@@ -279,12 +281,13 @@ async fn send(
 
 async fn browser_session(state: &gateos_server::app_state::AppState, user: uuid::Uuid) -> String {
     let session = gateos_server::platform::crypto::generate_token("");
-    sqlx::query(
+    db::query(
         "INSERT INTO browser_sessions (user_id, token_hash, expires_at) \
-         VALUES ($1, $2, now() + interval '1 hour')",
+         VALUES ($1, $2, $3)",
     )
     .bind(user)
     .bind(gateos_server::platform::crypto::hash_token(&session))
+    .bind(time::OffsetDateTime::now_utc() + time::Duration::hours(1))
     .execute(&state.pool)
     .await
     .expect("browser session");
@@ -680,8 +683,8 @@ async fn code_mode_runs_programs_through_the_callers_tools() {
     assert!(!names.contains(&"gateos__run_code"));
 }
 
-async fn audit_count(pool: &sqlx::PgPool, connection_id: uuid::Uuid) -> i64 {
-    sqlx::query_scalar(
+async fn audit_count(pool: &Db, connection_id: uuid::Uuid) -> i64 {
+    db::query_scalar(
         "SELECT count(*) FROM audit_events WHERE action = 'gateway.tool_executed' AND resource_id = $1",
     )
     .bind(connection_id)

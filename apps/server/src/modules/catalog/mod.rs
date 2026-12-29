@@ -1,8 +1,8 @@
 //! Catalog module: capability snapshots per connection (latest per connection).
 
 use crate::modules::connections::domain::gateway_tool_name;
+use crate::platform::db::{self, Db};
 use serde_json::Value;
-use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -18,7 +18,7 @@ pub struct SnapshotRow {
 
 /// Stores a new snapshot and prunes older ones (latest-per-connection policy).
 pub async fn store_snapshot(
-    pool: &PgPool,
+    pool: &Db,
     connection_id: Uuid,
     server_name: Option<&str>,
     server_version: Option<&str>,
@@ -26,36 +26,33 @@ pub async fn store_snapshot(
     tools: Value,
 ) -> Result<OffsetDateTime, sqlx::Error> {
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM capability_snapshots WHERE connection_id = $1")
+    db::query("DELETE FROM capability_snapshots WHERE connection_id = $1")
         .bind(connection_id)
-        .execute(&mut *tx)
+        .execute(&mut tx)
         .await?;
-    sqlx::query(
+    let captured_at: OffsetDateTime = db::query_scalar(
         "INSERT INTO capability_snapshots \
          (connection_id, server_name, server_version, protocol_version, tools) \
-         VALUES ($1, $2, $3, $4, $5)",
+         VALUES ($1, $2, $3, $4, $5) RETURNING captured_at",
     )
     .bind(connection_id)
     .bind(server_name)
     .bind(server_version)
     .bind(protocol_version)
     .bind(tools)
-    .execute(&mut *tx)
+    .fetch_one(&mut tx)
     .await?;
-    let captured_at: OffsetDateTime = sqlx::query_scalar("SELECT now()::timestamptz")
-        .fetch_one(&mut *tx)
-        .await?;
     tx.commit().await?;
     Ok(captured_at)
 }
 
 /// Latest snapshot for an owner-owned connection (None if never discovered).
 pub async fn latest_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     connection_id: Uuid,
 ) -> Result<Option<SnapshotRow>, sqlx::Error> {
-    sqlx::query_as::<_, SnapshotRow>(
+    db::query_as::<SnapshotRow>(
         "SELECT s.connection_id, s.server_name, s.server_version, s.protocol_version, \
                 s.tools, s.captured_at \
          FROM capability_snapshots s \
@@ -83,10 +80,10 @@ pub struct AggregatedTool {
 }
 
 pub async fn aggregated_tools_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
 ) -> Result<Vec<AggregatedTool>, sqlx::Error> {
-    let rows: Vec<(Uuid, String, String, serde_json::Value)> = sqlx::query_as(
+    let rows: Vec<(Uuid, String, String, serde_json::Value)> = db::query_as(
         "SELECT s.connection_id, m.slug, m.display_name, s.tools \
          FROM capability_snapshots s \
          JOIN mcp_connections m ON m.id = s.connection_id \

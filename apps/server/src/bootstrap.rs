@@ -6,13 +6,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 
 use crate::app_state::AppState;
+use crate::platform::db;
 
 async fn healthz() -> &'static str {
     "ok"
 }
 
 async fn readyz(axum::extract::State(state): axum::extract::State<AppState>) -> StatusCode {
-    match sqlx::query("SELECT 1").execute(&state.pool).await {
+    match db::query("SELECT 1").execute(&state.pool).await {
         Ok(_) => StatusCode::OK,
         Err(e) => {
             tracing::warn!(error = %e, "readiness check failed");

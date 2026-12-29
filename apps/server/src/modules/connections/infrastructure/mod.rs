@@ -3,7 +3,8 @@
 pub mod mcp_client;
 pub mod oauth;
 
-use sqlx::PgPool;
+use crate::platform::db::{self, Db};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::domain::Connection;
@@ -12,7 +13,7 @@ use super::domain::Connection;
 /// takes the owner user id and every query filters or inserts it.
 #[allow(clippy::too_many_arguments)] // explicit INSERT column list, self-documenting
 pub async fn insert(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     slug: &str,
     display_name: &str,
@@ -21,7 +22,7 @@ pub async fn insert(
     auth_type: &str,
     transport_type: &str,
 ) -> Result<Connection, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "INSERT INTO mcp_connections \
          (owner_user_id, slug, display_name, description, server_url, auth_type, transport_type) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) \
@@ -42,7 +43,7 @@ pub async fn insert(
 
 /// Loads a connection entity for an owner (used by the gateway + tests).
 pub async fn entity_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     id: Uuid,
 ) -> Result<Option<Connection>, sqlx::Error> {
@@ -66,7 +67,7 @@ pub struct ProviderFlowRow {
 
 #[allow(clippy::too_many_arguments)] // explicit INSERT column list, self-documenting
 pub async fn save_provider_flow(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
     connection_id: Uuid,
     state_hash: &str,
@@ -79,11 +80,11 @@ pub async fn save_provider_flow(
     scope: Option<&str>,
     ttl: std::time::Duration,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    db::query(
         "INSERT INTO provider_oauth_flows \
          (user_id, connection_id, state_hash, code_verifier, client_id, client_secret_envelope, \
           redirect_uri, authorization_endpoint, token_endpoint, scope, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now() + make_interval(secs => $11))",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(user_id)
     .bind(connection_id)
@@ -95,7 +96,7 @@ pub async fn save_provider_flow(
     .bind(authorization_endpoint)
     .bind(token_endpoint)
     .bind(scope)
-    .bind(ttl.as_secs() as f64)
+    .bind(OffsetDateTime::now_utc() + ttl)
     .execute(pool)
     .await?;
     Ok(())
@@ -103,10 +104,10 @@ pub async fn save_provider_flow(
 
 /// Consumes the flow row for a state (single-use; expired flows never return).
 pub async fn take_provider_flow(
-    pool: &PgPool,
+    pool: &Db,
     state_hash: &str,
 ) -> Result<Option<ProviderFlowRow>, sqlx::Error> {
-    sqlx::query_as::<_, ProviderFlowRow>(
+    db::query_as::<ProviderFlowRow>(
         "DELETE FROM provider_oauth_flows WHERE state_hash = $1 AND expires_at > now() \
          RETURNING user_id, connection_id, code_verifier, client_id, client_secret_envelope, \
                    redirect_uri, token_endpoint",
@@ -118,11 +119,11 @@ pub async fn take_provider_flow(
 
 /// Whether a slug is already taken by another connection of the owner.
 pub async fn find_slug_conflict(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     slug: &str,
 ) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar("SELECT id FROM mcp_connections WHERE owner_user_id = $1 AND slug = $2")
+    db::query_scalar("SELECT id FROM mcp_connections WHERE owner_user_id = $1 AND slug = $2")
         .bind(owner_user_id)
         .bind(slug)
         .fetch_optional(pool)
@@ -130,10 +131,10 @@ pub async fn find_slug_conflict(
 }
 
 pub async fn list_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
 ) -> Result<Vec<Connection>, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "SELECT id, owner_user_id, slug, display_name, description, server_url, \
                 transport_type, auth_type, status, enabled, last_connected_at, \
                 last_test_at, last_test_ok, created_at, updated_at \
@@ -147,11 +148,11 @@ pub async fn list_for_owner(
 /// Ownership-enforced fetch: a foreign connection id is indistinguishable from
 /// a missing one (returns None on both).
 pub async fn find_owned(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     id: Uuid,
 ) -> Result<Option<Connection>, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "SELECT id, owner_user_id, slug, display_name, description, server_url, \
                 transport_type, auth_type, status, enabled, last_connected_at, \
                 last_test_at, last_test_ok, created_at, updated_at \
@@ -175,12 +176,12 @@ pub struct UpdateSet<'a> {
 }
 
 pub async fn update(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     id: Uuid,
     set: UpdateSet<'_>,
 ) -> Result<Option<Connection>, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "UPDATE mcp_connections SET display_name = $3, description = $4, server_url = $5, \
          auth_type = $6, transport_type = $7, updated_at = now() \
          WHERE id = $1 AND owner_user_id = $2 \
@@ -199,8 +200,8 @@ pub async fn update(
     .await
 }
 
-pub async fn delete(pool: &PgPool, owner_user_id: Uuid, id: Uuid) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("DELETE FROM mcp_connections WHERE id = $1 AND owner_user_id = $2")
+pub async fn delete(pool: &Db, owner_user_id: Uuid, id: Uuid) -> Result<bool, sqlx::Error> {
+    let result = db::query("DELETE FROM mcp_connections WHERE id = $1 AND owner_user_id = $2")
         .bind(id)
         .bind(owner_user_id)
         .execute(pool)
@@ -209,12 +210,12 @@ pub async fn delete(pool: &PgPool, owner_user_id: Uuid, id: Uuid) -> Result<bool
 }
 
 pub async fn set_enabled(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     id: Uuid,
     enabled: bool,
 ) -> Result<Option<Connection>, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "UPDATE mcp_connections SET enabled = $3, status = $4, updated_at = now() \
          WHERE id = $1 AND owner_user_id = $2 \
          RETURNING id, owner_user_id, slug, display_name, description, server_url, \
@@ -230,13 +231,13 @@ pub async fn set_enabled(
 }
 
 pub async fn record_test_result(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     id: Uuid,
     ok: bool,
     connected: bool,
 ) -> Result<Option<Connection>, sqlx::Error> {
-    sqlx::query_as::<_, Connection>(
+    db::query_as::<Connection>(
         "UPDATE mcp_connections SET last_test_at = now(), last_test_ok = $3, \
          last_connected_at = CASE WHEN $4 THEN now() ELSE last_connected_at END, \
          updated_at = now() \
@@ -258,12 +259,12 @@ pub async fn record_test_result(
 // ---------------------------------------------------------------------------
 
 pub async fn upsert_credential(
-    pool: &PgPool,
+    pool: &Db,
     connection_id: Uuid,
     ciphertext: &str,
     key_id: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    db::query(
         "INSERT INTO connection_credentials (connection_id, ciphertext, key_id) \
          VALUES ($1, $2, $3) \
          ON CONFLICT (connection_id) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, \
@@ -277,8 +278,8 @@ pub async fn upsert_credential(
     Ok(())
 }
 
-pub async fn delete_credential(pool: &PgPool, connection_id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM connection_credentials WHERE connection_id = $1")
+pub async fn delete_credential(pool: &Db, connection_id: Uuid) -> Result<(), sqlx::Error> {
+    db::query("DELETE FROM connection_credentials WHERE connection_id = $1")
         .bind(connection_id)
         .execute(pool)
         .await?;
@@ -286,11 +287,11 @@ pub async fn delete_credential(pool: &PgPool, connection_id: Uuid) -> Result<(),
 }
 
 pub async fn credential_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     owner_user_id: Uuid,
     connection_id: Uuid,
 ) -> Result<Option<(String, String)>, sqlx::Error> {
-    let row: Option<(String, String)> = sqlx::query_as(
+    let row: Option<(String, String)> = db::query_as(
         "SELECT c.ciphertext, c.key_id FROM connection_credentials c \
          JOIN mcp_connections m ON m.id = c.connection_id \
          WHERE c.connection_id = $1 AND m.owner_user_id = $2",

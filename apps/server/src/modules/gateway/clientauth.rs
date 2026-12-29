@@ -3,8 +3,8 @@
 //! — browser consent, dynamic registration, code exchange, refresh rotation,
 //! revocation. Security-sensitive: hashes at rest throughout, no raw tokens.
 
+use crate::platform::db::{self, Db};
 use serde::Deserialize;
-use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -14,6 +14,8 @@ pub const CLIENT_TOKEN_PREFIX: &str = "gom_";
 pub const REFRESH_PREFIX: &str = "sgmr_";
 /// Access token lifetime for client-app grants.
 const ACCESS_TTL_SECS: i64 = 30 * 24 * 3600; // 30 days
+/// Time between the user's approval and the client's token exchange.
+const CODE_TTL: time::Duration = time::Duration::minutes(10);
 
 #[derive(Debug, sqlx::FromRow, serde::Serialize)]
 pub struct ClientRegistration {
@@ -126,7 +128,7 @@ impl RegistrationRequest {
 }
 
 pub async fn register_client(
-    pool: &PgPool,
+    pool: &Db,
     request: &RegistrationRequest,
 ) -> Result<(String /* client_id */, ClientRegistration), ClientAuthError> {
     let name = request.client_name.trim();
@@ -158,7 +160,7 @@ pub async fn register_client(
 
     let client_id = format!("mcp_{}", crate::platform::crypto::generate_token(""));
     let row: ClientRegistration =
-        sqlx::query_as::<_, ClientRegistration>(
+        db::query_as::<ClientRegistration>(
             "INSERT INTO mcp_client_registrations (client_id_hash, client_name, redirect_uris) \
          VALUES ($1, $2, $3) \
          RETURNING client_name, redirect_uris, created_at, last_used_at, revoked_at",
@@ -175,10 +177,10 @@ pub async fn register_client(
 }
 
 pub async fn find_registration(
-    pool: &PgPool,
+    pool: &Db,
     client_id: &str,
 ) -> Result<Option<ClientRegistration>, ClientAuthError> {
-    let row = sqlx::query_as::<_, ClientRegistration>(
+    let row = db::query_as::<ClientRegistration>(
         "SELECT client_name, redirect_uris, created_at, last_used_at, revoked_at \
          FROM mcp_client_registrations WHERE client_id_hash = $1 AND revoked_at IS NULL",
     )
@@ -215,23 +217,23 @@ pub struct FlowRequest<'a> {
     pub ttl: std::time::Duration,
 }
 
-pub async fn create_flow(pool: &PgPool, request: FlowRequest<'_>) -> Result<Uuid, ClientAuthError> {
+pub async fn create_flow(pool: &Db, request: FlowRequest<'_>) -> Result<Uuid, ClientAuthError> {
     // Opportunistic cleanup of expired flows keeps the table tiny.
-    let _ = sqlx::query("DELETE FROM mcp_client_auth_flows WHERE expires_at < now()")
+    let _ = db::query("DELETE FROM mcp_client_auth_flows WHERE expires_at < now()")
         .execute(pool)
         .await;
 
-    let id: Uuid = sqlx::query_scalar(
+    let id: Uuid = db::query_scalar(
         "INSERT INTO mcp_client_auth_flows \
          (client_id_text, redirect_uri, run_state, code_challenge, scopes, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6)) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(request.client_id)
     .bind(request.redirect_uri)
     .bind(request.run_state)
     .bind(request.code_challenge)
     .bind(request.scopes)
-    .bind(request.ttl.as_secs() as f64)
+    .bind(OffsetDateTime::now_utc() + request.ttl)
     .fetch_one(pool)
     .await?;
     Ok(id)
@@ -240,20 +242,20 @@ pub async fn create_flow(pool: &PgPool, request: FlowRequest<'_>) -> Result<Uuid
 /// Associates a flow with the consenting user and issues the authorization
 /// code.
 pub async fn issue_code(
-    pool: &PgPool,
+    pool: &Db,
     flow_id: Uuid,
     user_id: Uuid,
 ) -> Result<String, ClientAuthError> {
     let code = crate::platform::crypto::generate_token("");
-    let result = sqlx::query(
+    let result = db::query(
         "UPDATE mcp_client_auth_flows SET user_id = $2, \
-         code_hash = $3, code_expires_at = now() + make_interval(secs => $4::int * 60) \
+         code_hash = $3, code_expires_at = $4 \
          WHERE id = $1 AND code_hash IS NULL",
     )
     .bind(flow_id)
     .bind(user_id)
     .bind(hash_token(&code))
-    .bind(10i32)
+    .bind(OffsetDateTime::now_utc() + CODE_TTL)
     .execute(pool)
     .await?;
     if result.rows_affected() == 0 {
@@ -264,8 +266,8 @@ pub async fn issue_code(
     Ok(code)
 }
 
-pub async fn flow_by_id(pool: &PgPool, flow_id: Uuid) -> Result<Option<FlowRow>, ClientAuthError> {
-    let row = sqlx::query_as::<_, FlowRow>(
+pub async fn flow_by_id(pool: &Db, flow_id: Uuid) -> Result<Option<FlowRow>, ClientAuthError> {
+    let row = db::query_as::<FlowRow>(
         "SELECT id, client_id_text, redirect_uri, run_state, code_challenge, scopes, \
                 user_id, code_hash \
          FROM mcp_client_auth_flows WHERE id = $1 AND expires_at > now()",
@@ -289,7 +291,7 @@ pub struct IssuedTokens {
 
 /// Exchanges an authorization code for a grant (one-time; flow row consumed).
 pub async fn exchange_code(
-    pool: &PgPool,
+    pool: &Db,
     code: &str,
     client_id: &str,
     redirect_uri: &str,
@@ -306,7 +308,7 @@ pub async fn exchange_code(
 
     // Single-use consumption of the flow row: code must be live, unexchanged,
     // bound to the same client + redirect, and PKCE S256 must match.
-    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+    let row: Option<(Uuid, Uuid, String)> = db::query_as(
         "DELETE FROM mcp_client_auth_flows \
          WHERE code_hash = $1 AND code_expires_at > now() \
            AND client_id_text = $2 AND redirect_uri = $3 \
@@ -331,7 +333,7 @@ pub async fn exchange_code(
 }
 
 pub async fn issue_new_tokens(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
     client_id: &str,
     scopes: String,
@@ -339,7 +341,7 @@ pub async fn issue_new_tokens(
 ) -> Result<IssuedTokens, ClientAuthError> {
     let client_name = match client_name_hint {
         Some(name) => name,
-        None => sqlx::query_scalar::<_, String>(
+        None => db::query_scalar::<String>(
             "SELECT client_name FROM mcp_client_registrations WHERE client_id_hash = $1",
         )
         .bind(hash_token(client_id))
@@ -351,11 +353,11 @@ pub async fn issue_new_tokens(
     let access_token = crate::platform::crypto::generate_token(CLIENT_TOKEN_PREFIX);
     let refresh_token = crate::platform::crypto::generate_token(REFRESH_PREFIX);
 
-    sqlx::query(
+    db::query(
         "INSERT INTO mcp_client_grants \
          (user_id, client_id_hash, client_name, access_token_hash, refresh_token_hash, \
           scopes, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))",
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(user_id)
     .bind(hash_token(client_id))
@@ -363,7 +365,7 @@ pub async fn issue_new_tokens(
     .bind(hash_token(&access_token))
     .bind(hash_token(&refresh_token))
     .bind(&scopes)
-    .bind(ACCESS_TTL_SECS as f64)
+    .bind(OffsetDateTime::now_utc() + time::Duration::seconds(ACCESS_TTL_SECS))
     .execute(pool)
     .await?;
 
@@ -377,13 +379,13 @@ pub async fn issue_new_tokens(
 
 /// Verifies a presented /mcp bearer token against live grants.
 pub async fn verify_grant(
-    pool: &PgPool,
+    pool: &Db,
     token: &str,
 ) -> Result<Option<GrantVerifier>, ClientAuthError> {
     if !token.starts_with(CLIENT_TOKEN_PREFIX) {
         return Ok(None);
     }
-    let row = sqlx::query_as::<_, GrantVerifier>(
+    let row = db::query_as::<GrantVerifier>(
         "SELECT id, user_id, client_name, scopes, access_token_hash \
          FROM mcp_client_grants \
          WHERE access_token_hash = $1 AND revoked_at IS NULL AND expires_at > now()",
@@ -394,22 +396,22 @@ pub async fn verify_grant(
     Ok(row)
 }
 
-pub async fn record_grant_use(pool: &PgPool, id: Uuid) {
-    let _ = sqlx::query("UPDATE mcp_client_grants SET last_used_at = now() WHERE id = $1")
+pub async fn record_grant_use(pool: &Db, id: Uuid) {
+    let _ = db::query("UPDATE mcp_client_grants SET last_used_at = now() WHERE id = $1")
         .bind(id)
         .execute(pool)
         .await;
 }
 
 pub async fn refresh_grant(
-    pool: &PgPool,
+    pool: &Db,
     refresh_token: &str,
     client_id: &str,
 ) -> Result<IssuedTokens, ClientAuthError> {
     let refresh_hash = hash_token(refresh_token);
     // Rotation: the presented refresh token must be live; it is then revoked
     // and replaced atomically with the new pair.
-    let row: Option<(Uuid, Uuid, String)> = sqlx::query_as(
+    let row: Option<(Uuid, Uuid, String)> = db::query_as(
         "DELETE FROM mcp_client_grants \
          WHERE refresh_token_hash = $1 AND revoked_at IS NULL AND expires_at > now() \
            AND client_id_hash = $2 \
@@ -430,11 +432,11 @@ pub async fn refresh_grant(
 }
 
 pub async fn revoke_grant(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
     grant_id: Uuid,
 ) -> Result<bool, ClientAuthError> {
-    let result = sqlx::query(
+    let result = db::query(
         "UPDATE mcp_client_grants SET revoked_at = now() \
          WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
     )
@@ -446,10 +448,10 @@ pub async fn revoke_grant(
 }
 
 pub async fn list_grants_for_owner(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
 ) -> Result<Vec<GrantView>, ClientAuthError> {
-    let rows = sqlx::query_as::<_, GrantView>(
+    let rows = db::query_as::<GrantView>(
         "SELECT id, client_name, scopes, created_at, expires_at, \
                 last_used_at, revoked_at \
          FROM mcp_client_grants WHERE user_id = $1 ORDER BY created_at DESC",

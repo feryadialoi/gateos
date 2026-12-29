@@ -8,29 +8,38 @@ use gateos_server::modules::connections::application::ConnectionsService;
 use gateos_server::modules::connections::domain::ConnectionInput;
 use gateos_server::modules::connections::infrastructure::mcp_client::UpstreamManager;
 use gateos_server::modules::credentials::CredentialEncryption;
+use gateos_server::platform::db::{self, Db};
 use gateos_server::platform::ssrf::SsrfPolicy;
 
-/// Resolve the test database URL; tests skip (return) when absent.
+/// The database of the tests: `GATEOS_TEST_DATABASE_URL` (PostgreSQL) when it is set.
+/// Otherwise SQLite when it is built in (`--features standalone`); without it the tests skip.
 pub fn test_database_url() -> Option<String> {
     std::env::var("GATEOS_TEST_DATABASE_URL")
         .ok()
         .filter(|s| !s.is_empty())
+        .or_else(|| cfg!(feature = "standalone").then(|| SQLITE.to_string()))
 }
 
-/// Runs migrations on the given pool (idempotent).
-pub async fn migrate(pool: &sqlx::PgPool) {
-    sqlx::migrate!("./migrations")
-        .run(pool)
+const SQLITE: &str = "sqlite";
+
+/// PostgreSQL by URL, or a new SQLite file for [`SQLITE`].
+async fn open(database_url: &str) -> Db {
+    #[cfg(feature = "standalone")]
+    if database_url == SQLITE {
+        let name = format!("gateos-test-{}.db", uuid::Uuid::new_v4());
+        return db::open_sqlite(&std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name))
+            .await
+            .expect("open the SQLite test database");
+    }
+    db::create_pool(database_url)
         .await
-        .expect("migrations");
+        .expect("connect to test database")
 }
 
 /// Builds a fully wired AppState against the test database.
 pub async fn app_state(database_url: &str) -> AppState {
-    let pool = gateos_server::platform::db::create_pool(database_url)
-        .await
-        .expect("connect to test database");
-    migrate(&pool).await;
+    let pool = open(database_url).await;
+    db::run_migrations(&pool).await.expect("migrations");
 
     let env_encryption = EncryptionConfig {
         keys_b64: Some(base64::Engine::encode(
@@ -114,8 +123,8 @@ pub async fn app_state(database_url: &str) -> AppState {
 }
 
 /// Creates a user row directly (test provisioning; not the OIDC path).
-pub async fn provision_user(pool: &sqlx::PgPool, email: &str) -> uuid::Uuid {
-    let id: uuid::Uuid = sqlx::query_scalar(
+pub async fn provision_user(pool: &Db, email: &str) -> uuid::Uuid {
+    let id: uuid::Uuid = db::query_scalar(
         "INSERT INTO users (email, display_name) VALUES ($1, $2) \
          ON CONFLICT (email) DO UPDATE SET display_name = EXCLUDED.display_name \
          RETURNING id",

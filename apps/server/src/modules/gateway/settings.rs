@@ -1,9 +1,9 @@
 //! Per-user gateway settings (ADR-0009): how /mcp exposes the caller's tools.
 
+use crate::platform::db::{self, Db};
 use axum::Json;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::app_state::AppState;
@@ -47,8 +47,8 @@ pub struct GatewaySettings {
 
 /// The caller's exposure mode. An unknown user reads as `Full`, the
 /// pre-ADR-0009 behavior.
-pub async fn tool_exposure(pool: &PgPool, user_id: Uuid) -> Result<ToolExposure, sqlx::Error> {
-    let raw: Option<String> = sqlx::query_scalar("SELECT tool_exposure FROM users WHERE id = $1")
+pub async fn tool_exposure(pool: &Db, user_id: Uuid) -> Result<ToolExposure, sqlx::Error> {
+    let raw: Option<String> = db::query_scalar("SELECT tool_exposure FROM users WHERE id = $1")
         .bind(user_id)
         .fetch_optional(pool)
         .await?;
@@ -58,11 +58,11 @@ pub async fn tool_exposure(pool: &PgPool, user_id: Uuid) -> Result<ToolExposure,
 }
 
 async fn set_tool_exposure(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
     exposure: ToolExposure,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE users SET tool_exposure = $2, updated_at = now() WHERE id = $1")
+    db::query("UPDATE users SET tool_exposure = $2, updated_at = now() WHERE id = $1")
         .bind(user_id)
         .bind(exposure.as_str())
         .execute(pool)

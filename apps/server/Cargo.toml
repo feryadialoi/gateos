@@ -20,6 +20,11 @@ test = false
 name = "integration"
 path = "tests/main.rs"
 
+[features]
+# The local, single-user program (ADR-0012): SQLite, no sign-in, web UI inside.
+# Only `gateos-cli` turns it on. The hosted server must never have it.
+standalone = ["sqlx/sqlite", "sqlx/json"]
+
 [dependencies]
 axum = { version = "0.8", features = ["json"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "sync"] }

@@ -4,12 +4,14 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::platform::db::{self, Db};
+
 use super::domain::{IdentityError, User};
 use super::infrastructure as repo;
 use super::infrastructure::oidc::LazyOidc;
 
 pub struct IdentityService {
-    pool: sqlx::PgPool,
+    pool: Db,
     oidc: Arc<LazyOidc>,
     session_ttl: std::time::Duration,
     browser_base_url: url::Url,
@@ -30,7 +32,7 @@ pub struct LoginOutcome {
 
 impl IdentityService {
     pub fn new(
-        pool: sqlx::PgPool,
+        pool: Db,
         oidc: Arc<LazyOidc>,
         session_ttl: std::time::Duration,
         browser_base_url: url::Url,
@@ -175,7 +177,7 @@ impl IdentityService {
 
     /// Fetches a user profile by id (only reachable through a live session).
     pub async fn current_user_by_id(&self, user_id: Uuid) -> Result<Option<User>, IdentityError> {
-        let user = sqlx::query_as::<_, User>(
+        let user = db::query_as::<User>(
             "SELECT id, email, display_name, avatar_url, created_at FROM users WHERE id = $1",
         )
         .bind(user_id)

@@ -7,6 +7,8 @@ use axum::http::{Request, StatusCode};
 use sha2::Digest;
 use tower::ServiceExt;
 
+use gateos_server::platform::db;
+
 use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 
 const STUB_PORT: u16 = 19172;
@@ -197,12 +199,13 @@ async fn coding_agent_oauth_sso_flow() {
 
     // 3. The user (already SSO-signed-in) views + approves the consent page.
     let session = gateos_server::platform::crypto::generate_token("");
-    sqlx::query(
+    db::query(
         "INSERT INTO browser_sessions (user_id, token_hash, expires_at) \
-         VALUES ($1, $2, now() + interval '1 hour')",
+         VALUES ($1, $2, $3)",
     )
     .bind(user)
     .bind(gateos_server::platform::crypto::hash_token(&session))
+    .bind(time::OffsetDateTime::now_utc() + time::Duration::hours(1))
     .execute(&state.pool)
     .await
     .expect("mint session");

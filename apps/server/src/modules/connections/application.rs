@@ -17,11 +17,12 @@ use super::infrastructure as repo;
 use super::infrastructure::mcp_client::{UpstreamError, UpstreamManager};
 use crate::modules::credentials::CredentialEncryption;
 use crate::modules::jev::{self, JevProvider, TRANSPORT_BUILTIN};
+use crate::platform::db::Db;
 
 type UpstreamService = Arc<rmcp::service::RunningService<rmcp::service::RoleClient, ()>>;
 
 pub struct ConnectionsService {
-    pool: sqlx::PgPool,
+    pool: Db,
     upstream: Arc<UpstreamManager>,
     policy: crate::platform::ssrf::SsrfPolicy,
     encryption: Arc<CredentialEncryption>,
@@ -38,7 +39,7 @@ impl ConnectionsService {
     }
 
     pub fn new(
-        pool: sqlx::PgPool,
+        pool: Db,
         upstream: Arc<UpstreamManager>,
         policy: crate::platform::ssrf::SsrfPolicy,
         encryption: Arc<CredentialEncryption>,
@@ -800,7 +801,7 @@ impl ConnectionsService {
     /// Owned connection domain row (None when foreign id / not found).
     pub async fn get_domain(
         &self,
-        pool: &sqlx::PgPool,
+        pool: &Db,
         owner_user_id: Uuid,
         id: Uuid,
     ) -> Result<Option<Connection>, ConnectionError> {

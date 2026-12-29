@@ -4,6 +4,8 @@
 //! impossible across the boundary, both at the application-service layer and
 //! via gateway-tool resolution.
 
+use gateos_server::platform::db;
+
 use crate::common::{app_state, connection_input, provision_user, test_database_url, unique};
 use gateos_server::modules::connections::domain::ConnectionError;
 
@@ -220,7 +222,7 @@ async fn provider_credentials_are_encrypted_at_rest() {
 
     // Raw ciphertext in the DB must not contain the plaintext.
     let id = uuid::Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
-    let (ciphertext, _key): (String, String) = sqlx::query_as(
+    let (ciphertext, _key): (String, String) = db::query_as(
         "SELECT ciphertext, key_id FROM connection_credentials WHERE connection_id = $1",
     )
     .bind(id)

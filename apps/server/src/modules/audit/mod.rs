@@ -3,8 +3,8 @@
 
 pub mod interfaces;
 
+use crate::platform::db::{self, Db};
 use serde_json::Value;
-use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -30,16 +30,18 @@ type AuditRow = (
 /// Records an audit event. Fire-and-forget semantics: failures are logged, never
 /// propagated to the business flow (observability must not break the transaction).
 pub async fn record(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Option<Uuid>,
     action: &str,
     resource_type: Option<&str>,
     resource_id: Option<Uuid>,
     detail: Value,
 ) {
-    let result = sqlx::query(
-        "INSERT INTO audit_events (user_id, action, resource_type, resource_id, detail) \
-         VALUES ($1, $2, $3, $4, $5)",
+    // `now()` and not the column default: SQLite's default has milliseconds only, and
+    // paging needs events that follow each other quickly to have different times.
+    let result = db::query(
+        "INSERT INTO audit_events (user_id, action, resource_type, resource_id, detail, created_at) \
+         VALUES ($1, $2, $3, $4, $5, now())",
     )
     .bind(user_id)
     .bind(action)
@@ -69,7 +71,7 @@ pub struct AuditEventView {
 /// Lists the caller's audit events, newest first; page size bounded to 100.
 /// `cursor` is the `created_at` (RFC3339) of the last event on the previous page.
 pub async fn list_for_user(
-    pool: &PgPool,
+    pool: &Db,
     user_id: Uuid,
     limit: i64,
     cursor: Option<OffsetDateTime>,
@@ -78,7 +80,7 @@ pub async fn list_for_user(
 
     let rows: Vec<AuditRow> = match cursor {
         Some(after_or_equal) => {
-            sqlx::query_as(
+            db::query_as(
                 "SELECT id, action, resource_type, resource_id, detail, created_at \
                  FROM audit_events WHERE user_id = $1 AND created_at < $2 \
                  ORDER BY created_at DESC LIMIT $3",
@@ -90,7 +92,7 @@ pub async fn list_for_user(
             .await?
         }
         None => {
-            sqlx::query_as(
+            db::query_as(
                 "SELECT id, action, resource_type, resource_id, detail, created_at \
                  FROM audit_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2",
             )
