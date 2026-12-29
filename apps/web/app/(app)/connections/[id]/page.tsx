@@ -11,3 +11,8 @@ export default function Page() {
     </FreshOnReturn>
   );
 }
+
+/** The export has one page for every connection; it reads the id from the address. */
+export function generateStaticParams() {
+  return [{ id: "_" }];
+}

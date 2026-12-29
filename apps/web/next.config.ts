@@ -13,19 +13,23 @@ const proxyRoutes = () => {
   ];
 };
 
+/** `GATEOS_WEB_EXPORT=1`: plain files for the standalone binary, which serves the API on the same address. */
+const exported = process.env.GATEOS_WEB_EXPORT === "1";
+
 const nextConfig: NextConfig = {
-  cacheComponents: true,
+  ...(exported ? { output: "export" as const, distDir: "out" } : {}),
+  // Next cannot combine these two with an export.
+  cacheComponents: !exported,
   // `make check` runs the type check beside the build, so the build does not repeat it.
   typescript: { ignoreBuildErrors: process.env.GATEOS_TYPES_CHECKED === "1" },
-  partialPrefetching: true,
-  async rewrites() {
-    const routes = proxyRoutes();
-    return {
-      beforeFiles: [],
-      afterFiles: routes,
-      fallback: [],
-    };
-  },
+  partialPrefetching: !exported,
+  ...(exported
+    ? {}
+    : {
+        async rewrites() {
+          return { beforeFiles: [], afterFiles: proxyRoutes(), fallback: [] };
+        },
+      }),
   turbopack: {
     rules: {
       "*.css": {

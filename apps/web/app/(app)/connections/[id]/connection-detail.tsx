@@ -32,7 +32,7 @@ import {
 } from "designos";
 import { ArrowLeft, CircleCheck, CircleX, Ellipsis, LogIn, Network, Pencil, PlugZap, RefreshCw, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConnectionStatus, needsProviderSignIn } from "@/components/connection-status";
@@ -57,8 +57,15 @@ function importErrorMessage(error: unknown): string {
     : message;
 }
 
-export function ConnectionDetail() {
+/** The standalone app has one exported page, `_`, for every connection, so there the address holds the id. */
+function useConnectionId() {
   const { id } = useParams<{ id: string }>();
+  const pathname = usePathname();
+  return id === "_" ? (pathname.split("/")[2] ?? id) : id;
+}
+
+export function ConnectionDetail() {
+  const id = useConnectionId();
   const connection = useConnection(id);
   const capabilities = useCapabilities(id);
   const { enable, disable, test, refresh } = useConnectionMutations(id);

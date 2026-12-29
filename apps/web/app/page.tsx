@@ -1,6 +1,7 @@
 import { Badge, Button, Chip, Code, Item, List, Panel } from "designos";
 import { cookies } from "next/headers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { PublicHeader } from "@/components/layout/public-page";
 import { Wordmark } from "@/components/layout/wordmark";
@@ -53,6 +54,9 @@ const section = "mx-auto w-full max-w-5xl px-4 lg:px-8";
 const heading = "text-2xl font-semibold tracking-tight sm:text-3xl";
 
 export default function LandingPage() {
+  // The standalone app has no sign-in, so it has no use for this page.
+  if (process.env.GATEOS_WEB_EXPORT === "1") redirect("/dashboard");
+
   return (
     <div className="flex min-h-dvh flex-col">
       <Suspense fallback={null}>
