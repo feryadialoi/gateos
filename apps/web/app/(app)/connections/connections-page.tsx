@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Alert,
   Button,
   Dialog,
   EmptyState,
@@ -18,6 +19,7 @@ import {
 } from "designos";
 import { Ellipsis, Network, Pencil, PlugZap, Plus, Power, PowerOff, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConnectionTile } from "@/components/brand-icon";
@@ -30,8 +32,19 @@ import { useConnectionMutations, useConnections } from "@/lib/queries";
 
 type Filter = "all" | ConnectionState;
 
+/** The server sends its raw reason. The common ones get a plain sentence. */
+function signInErrorMessage(reason: string): string {
+  if (reason.includes("access_denied")) return "You did not approve the access at the provider. Nothing was changed.";
+  if (/unknown, expired, or reused/.test(reason)) {
+    return "The sign-in took longer than 10 minutes, or its page was used twice.";
+  }
+  return `Reason: ${reason.slice(0, 300).replace(/[.\s]*$/, ".")}`;
+}
+
 export function ConnectionsPage() {
   const connections = useConnections();
+  // Set by the redirect after a provider sign-in that failed.
+  const signInError = useSearchParams().get("provider_auth_error");
   const [filter, setFilter] = useState<Filter>("all");
   const [pendingDelete, setPendingDelete] = useState<Connection | null>(null);
 
@@ -53,6 +66,24 @@ export function ConnectionsPage() {
           </Button>
         }
       />
+
+      {signInError ? (
+        <Alert
+          role="alert"
+          tone="bad"
+          title="The provider sign-in did not finish"
+          className="mb-3.5"
+          action={
+            <Button asChild size="sm">
+              <Link href="/connections" replace>
+                Close
+              </Link>
+            </Button>
+          }
+        >
+          {signInErrorMessage(signInError)} Open the connection below to sign in again.
+        </Alert>
+      ) : null}
 
       {connections.isPending ? (
         <div className="grid gap-1.5" aria-busy>

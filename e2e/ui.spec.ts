@@ -186,6 +186,22 @@ test.describe("web pages", () => {
     await expect(page).toHaveURL(/#provider$/);
   });
 
+  test("a failed provider sign-in says why", async ({ page }) => {
+    await fakeApi(page);
+    const failed = (reason: string) => page.goto(`/connections?provider_auth_error=${encodeURIComponent(reason)}`);
+    const notice = page.getByRole("alert").filter({ hasText: "The provider sign-in did not finish" });
+    await failed("unknown, expired, or reused authorization flow");
+    await expect(notice).toContainText("took longer than 10 minutes");
+    await failed("provider returned an error: access_denied");
+    await expect(notice).toContainText("You did not approve");
+    await failed("upstream error: token exchange failed (400): invalid_grant");
+    await expect(notice).toContainText("invalid_grant");
+    await expect(page.getByRole("link", { name: "Notion" })).toBeVisible();
+    await notice.getByRole("link", { name: "Close" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect(page).toHaveURL(/\/connections$/);
+  });
+
   // spec: ui-redesign.AC-005
   test("a refused credential shows the reason and keeps the name", async ({ page }) => {
     await fakeApi(page, {
