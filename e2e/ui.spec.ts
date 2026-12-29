@@ -202,6 +202,30 @@ test.describe("web pages", () => {
     await expect(page).toHaveURL(/\/connections$/);
   });
 
+  test("revoked credentials and apps are hidden until asked for", async ({ page }) => {
+    const cred = (name: string, revoked: boolean) => ({ id: name, name, token_prefix: "go_abc", revoked, created_at: "2020-10-22T12:00:00Z", last_used_at: null, expires_at: null });
+    const app = (client_name: string, revoked_at: string | null) => ({ id: client_name, client_name, scopes: "tools", created_at: at(HOUR), last_used_at: null, expires_at: at(-HOUR), revoked_at });
+    await fakeApi(page, {
+      "GET /gateway/credentials": { json: { items: [cred("Laptop key", false), cred("Old key", true)] } },
+      "GET /client-apps": { json: { items: [app("Old app", at(HOUR))] } },
+    });
+    await page.goto("/gateway");
+    const credentials = page.locator("section").filter({ has: page.getByRole("heading", { name: "Credentials" }) });
+    const apps = page.locator("section").filter({ has: page.getByRole("heading", { name: "Connected apps" }) });
+    await expect(credentials.getByText("Laptop key")).toBeVisible();
+    // An old date stands on its own, without "ago".
+    await expect(credentials.getByText(/Created [^.]*2020\./)).toBeVisible();
+    await expect(credentials.getByText("Old key")).toHaveCount(0);
+    await expect(apps.getByText("No active apps.")).toBeVisible();
+    await credentials.getByRole("button", { name: "Show 1 revoked" }).click();
+    await expect(credentials.getByText("Old key")).toBeVisible();
+    await expect(apps.getByText("Old app")).toHaveCount(0);
+    await page.reload();
+    await expect(credentials.getByText("Old key")).toBeVisible();
+    await credentials.getByRole("button", { name: "Hide revoked" }).click();
+    await expect(credentials.getByText("Old key")).toHaveCount(0);
+  });
+
   // spec: ui-redesign.AC-005
   test("a refused credential shows the reason and keeps the name", async ({ page }) => {
     await fakeApi(page, {

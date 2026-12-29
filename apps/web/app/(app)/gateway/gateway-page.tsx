@@ -36,6 +36,7 @@ import {
   useRevokeConnectedApp,
   useUpdateGatewaySettings,
 } from "@/lib/queries";
+import { useShowRevoked } from "@/lib/show-revoked";
 
 /** `?create=1` opens the create dialog, for links from other pages. */
 export function GatewayPage() {
@@ -85,14 +86,31 @@ function Rows() {
   );
 }
 
+function RevokedToggle({ count, show, onChange }: { count: number; show: boolean; onChange: (show: boolean) => void }) {
+  if (count === 0) return null;
+  return (
+    <Button size="sm" onClick={() => onChange(!show)}>
+      {show ? "Hide revoked" : `Show ${count} revoked`}
+    </Button>
+  );
+}
+
 /* --- Credentials --------------------------------------------------------- */
 
 function CredentialsPanel({ onCreate }: { onCreate: () => void }) {
   const credentials = useGatewayCredentials();
   const [revoking, setRevoking] = useState<GatewayCredential | null>(null);
+  const [showRevoked, setShowRevoked] = useShowRevoked("credentials");
+  const all = credentials.data ?? [];
+  const active = all.filter((cred) => !cred.revoked);
+  const shown = showRevoked ? all : active;
 
   return (
-    <Panel title="Credentials" description="A token is shown once, when you create it">
+    <Panel
+      title="Credentials"
+      description="A token is shown once, when you create it"
+      actions={<RevokedToggle count={all.length - active.length} show={showRevoked} onChange={setShowRevoked} />}
+    >
       {credentials.isLoadingError ? (
         <ErrorAlert
           title="Could not load credentials"
@@ -102,16 +120,16 @@ function CredentialsPanel({ onCreate }: { onCreate: () => void }) {
         />
       ) : credentials.isPending ? (
         <Rows />
-      ) : credentials.data.length === 0 ? (
+      ) : shown.length === 0 ? (
         <EmptyState
           icon={KeyRound}
-          title="No credentials yet"
+          title={all.length === 0 ? "No credentials yet" : "No active credentials"}
           description="Create one and paste it into the configuration of your MCP client."
           action={<Button onClick={onCreate}>Create credential</Button>}
         />
       ) : (
         <List>
-          {credentials.data.map((cred) => (
+          {shown.map((cred) => (
             <Item
               key={cred.id}
               title={
@@ -377,8 +395,17 @@ function ToolExposurePanel() {
 
 function ConnectedAppsPanel() {
   const apps = useConnectedApps();
+  const [showRevoked, setShowRevoked] = useShowRevoked("apps");
+  const all = apps.data ?? [];
+  const active = all.filter((app) => !app.revoked_at);
+  const shown = showRevoked ? all : active;
+
   return (
-    <Panel title="Connected apps" description="MCP clients that signed in with your account">
+    <Panel
+      title="Connected apps"
+      description="MCP clients that signed in with your account"
+      actions={<RevokedToggle count={all.length - active.length} show={showRevoked} onChange={setShowRevoked} />}
+    >
       {apps.isLoadingError ? (
         <ErrorAlert
           title="Could not load connected apps"
@@ -388,13 +415,13 @@ function ConnectedAppsPanel() {
         />
       ) : apps.isPending ? (
         <Rows />
-      ) : apps.data.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="py-6 text-center text-[13px] text-muted">
-          None yet. Point an MCP client at the endpoint without a token, and it asks you to sign in.
+          {all.length === 0 ? "None yet." : "No active apps."} Point an MCP client at the endpoint without a token, and it asks you to sign in.
         </p>
       ) : (
         <List>
-          {apps.data.map((app) => (
+          {shown.map((app) => (
             <ConnectedApp key={app.id} app={app} />
           ))}
         </List>

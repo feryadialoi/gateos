@@ -18,7 +18,7 @@ export function relativeTime(iso: string | null | undefined): string {
     const d = Math.round(minutes / (60 * 24));
     label = `${d}d`;
   } else {
-    label = new Date(iso).toLocaleDateString(undefined, {
+    return new Date(iso).toLocaleDateString(undefined, {
       month: "short",
       day: "numeric",
       year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric",
