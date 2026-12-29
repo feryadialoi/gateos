@@ -556,6 +556,10 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        Me: components["schemas"]["User"] & {
+            /** @description The server runs without sign-in, for one user on this computer (ADR-0012) */
+            standalone: boolean;
+        };
         ConnectionInput: {
             display_name: string;
             description?: string | null;
@@ -913,7 +917,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["User"];
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             401: components["responses"]["Unauthorized"];

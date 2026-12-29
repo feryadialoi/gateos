@@ -12,7 +12,7 @@ import type {
   GatewayCredential,
   NamespacedTool,
   TestResult,
-  User,
+  Me,
 } from "@/lib/api/types";
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -23,12 +23,13 @@ let seq = 0;
 const uid = () =>
   `f3a7d${(seq++ * 7 + 11).toString(16)}f2b4c5d6e7f809a1b2c3d4e`.slice(0, 36).padEnd(36, "0");
 
-const user: User = {
+const user: Me = {
   id: "a1c3e5f7-8901-4abc-9def-0123456789ab",
   email: "feryadi@example.com",
   display_name: "Feryadi",
   avatar_url: null,
   created_at: hoursAgo(24 * 12),
+  standalone: false,
 };
 
 type Conn = Connection & { credential?: string };

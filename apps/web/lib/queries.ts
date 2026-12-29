@@ -27,6 +27,11 @@ export function useMe() {
   return useQuery({ queryKey: qk.me, queryFn: api.getMe });
 }
 
+/** GateOS on the user's own computer: one user, no sign-in and no tokens (ADR-0012). */
+export function useStandalone() {
+  return useMe().data?.standalone ?? false;
+}
+
 export function useConnections() {
   return useQuery({ queryKey: qk.connections, queryFn: api.listConnections });
 }

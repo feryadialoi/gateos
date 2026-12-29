@@ -8,10 +8,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api/client";
 import { errorMessage, initials } from "@/lib/format";
-import { useMe } from "@/lib/queries";
+import { useMe, useStandalone } from "@/lib/queries";
 
 export function UserMenu() {
   const { data: me } = useMe();
+  const standalone = useStandalone();
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -38,13 +39,13 @@ export function UserMenu() {
     >
       <MenuHeader>
         <p className="font-medium">{me?.display_name ?? "Signed in"}</p>
-        <p className="text-xs text-subtle [overflow-wrap:anywhere]">{me?.email}</p>
+        <p className="text-xs text-subtle [overflow-wrap:anywhere]">{standalone ? "On this computer, no sign-in" : me?.email}</p>
       </MenuHeader>
       <MenuSeparator />
       <MenuItem asChild>
         <Link href="/settings">
           <UserRound aria-hidden />
-          Account settings
+          {standalone ? "Settings" : "Account settings"}
         </Link>
       </MenuItem>
       <MenuItem asChild>
@@ -53,11 +54,15 @@ export function UserMenu() {
           Manual
         </Link>
       </MenuItem>
-      <MenuSeparator />
-      <MenuItem onSelect={() => void signOut()}>
-        <LogOut aria-hidden />
-        Sign out
-      </MenuItem>
+      {standalone ? null : (
+        <>
+          <MenuSeparator />
+          <MenuItem onSelect={() => void signOut()}>
+            <LogOut aria-hidden />
+            Sign out
+          </MenuItem>
+        </>
+      )}
     </Menu>
   );
 }

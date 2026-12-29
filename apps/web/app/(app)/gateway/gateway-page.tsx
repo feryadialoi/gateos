@@ -34,12 +34,28 @@ import {
   useGatewayMutations,
   useGatewaySettings,
   useRevokeConnectedApp,
+  useStandalone,
   useUpdateGatewaySettings,
 } from "@/lib/queries";
 import { useShowRevoked } from "@/lib/show-revoked";
 
-/** `?create=1` opens the create dialog, for links from other pages. */
 export function GatewayPage() {
+  if (useStandalone()) {
+    return (
+      <>
+        <PageHeader title="Gateway" description="One endpoint for all your tools. Clients on this computer need only the URL." />
+        <div className="grid items-start gap-3.5 lg:grid-cols-2">
+          <ClientPanel />
+          <ToolExposurePanel />
+        </div>
+      </>
+    );
+  }
+  return <HostedGatewayPage />;
+}
+
+/** `?create=1` opens the create dialog, for links from other pages. */
+function HostedGatewayPage() {
   const router = useRouter();
   const createLinked = useSearchParams().get("create") === "1";
   const [createOpen, setCreateOpen] = useState(false);
@@ -292,9 +308,10 @@ function RevokeDialog({ credential, onClose }: { credential: GatewayCredential |
 /* --- Client setup -------------------------------------------------------- */
 
 function ClientPanel() {
+  const standalone = useStandalone();
   const endpoint = mcpEndpoint();
   const config = JSON.stringify(
-    { mcpServers: { gateos: { url: endpoint, headers: { Authorization: "Bearer go_..." } } } },
+    { mcpServers: { gateos: standalone ? { url: endpoint } : { url: endpoint, headers: { Authorization: "Bearer go_..." } } } },
     null,
     2,
   );
@@ -311,10 +328,16 @@ function ClientPanel() {
           <CopyValue value={endpoint} label="Copy URL" />
         </div>
         <Code>{config}</Code>
-        <Note icon={<ShieldAlert aria-hidden />}>
-          Replace <span className="font-mono text-fg">go_...</span> with your token. Clients that support OAuth need only the
-          URL.
-        </Note>
+        {standalone ? (
+          <Note icon={<ShieldAlert aria-hidden />}>
+            No token is needed. The endpoint only answers programs on this computer, while GateOS runs.
+          </Note>
+        ) : (
+          <Note icon={<ShieldAlert aria-hidden />}>
+            Replace <span className="font-mono text-fg">go_...</span> with your token. Clients that support OAuth need only the
+            URL.
+          </Note>
+        )}
       </div>
     </Panel>
   );

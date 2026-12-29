@@ -6,12 +6,13 @@ import Link from "next/link";
 import { Search } from "@/components/layout/search";
 import { UserMenu } from "@/components/layout/user-menu";
 import { mockMode } from "@/lib/api/client";
-import { useConnections, useGatewayCredentials, useTools } from "@/lib/queries";
+import { useConnections, useGatewayCredentials, useStandalone, useTools } from "@/lib/queries";
 
 export function Topbar() {
   const connections = useConnections().data;
   const tools = useTools().data;
   const credentials = useGatewayCredentials().data;
+  const standalone = useStandalone();
 
   return (
     <>
@@ -36,7 +37,7 @@ export function Topbar() {
             </Link>
           </Pill>
         ) : null}
-        {credentials ? (
+        {credentials && !standalone ? (
           <Pill asChild>
             <Link href="/gateway">
               <KeyRound aria-hidden />

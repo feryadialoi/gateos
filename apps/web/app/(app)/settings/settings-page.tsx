@@ -2,16 +2,27 @@
 
 import { Button, Detail, Details, ErrorAlert, Item, List, Note, PageHeader, Panel, Segmented, Skeleton } from "designos";
 import { useQueryClient } from "@tanstack/react-query";
-import { Laptop, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Laptop, Moon, ShieldAlert, ShieldCheck, Sun } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/lib/api/client";
 import { errorMessage, formatDateTime } from "@/lib/format";
-import { useMe } from "@/lib/queries";
+import { useMe, useStandalone } from "@/lib/queries";
 import { saveTheme, useTheme, type Theme } from "@/lib/theme";
 
 export function SettingsPage() {
+  if (useStandalone()) {
+    return (
+      <>
+        <PageHeader title="Settings" description="This GateOS and this browser." />
+        <div className="grid items-start gap-3.5 lg:grid-cols-2">
+          <StandalonePanel />
+          <ThemePanel />
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <PageHeader title="Settings" description="Your account and this browser." />
@@ -21,6 +32,20 @@ export function SettingsPage() {
         <SessionsPanel />
       </div>
     </>
+  );
+}
+
+function StandalonePanel() {
+  return (
+    <Panel title="Runs on this computer">
+      <p className="text-[13px] text-muted">
+        There is no account and nothing to sign in to. Your connections, their secrets and the activity log stay in the data
+        folder, which GateOS names when it starts.
+      </p>
+      <Note className="mt-3" icon={<ShieldAlert aria-hidden />}>
+        Every program on this computer can use the tools you connect. Other computers and websites cannot.
+      </Note>
+    </Panel>
   );
 }
 

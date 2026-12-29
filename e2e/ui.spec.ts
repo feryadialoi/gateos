@@ -56,7 +56,7 @@ type Answer = { status?: number; json: unknown };
 /** Answers every API call the pages make; `overrides` is keyed by "METHOD path". */
 async function fakeApi(page: Page, overrides: Record<string, Answer> = {}) {
   const answers: Record<string, Answer> = {
-    "GET /me": { json: { id: connection.id, email: "a@example.com", display_name: "Ada Test", avatar_url: null, created_at: at(HOUR) } },
+    "GET /me": { json: { id: connection.id, email: "a@example.com", display_name: "Ada Test", avatar_url: null, created_at: at(HOUR), standalone: false } },
     "GET /connections": { json: { items: [connection] } },
     [`GET /connections/${connection.id}`]: { json: connection },
     [`GET /connections/${connection.id}/capabilities`]: {
@@ -93,6 +93,27 @@ test.describe("web pages", () => {
     const dockerfile = readFileSync(join(WEB_DIR, "Dockerfile"), "utf8");
     expect(dockerfile.indexOf("vendor/")).toBeGreaterThan(-1);
     expect(dockerfile.indexOf("COPY apps/web/vendor/")).toBeLessThan(dockerfile.indexOf("RUN npm ci"));
+  });
+
+  // spec: standalone-mode.AC-012
+  test("a standalone server shows nothing about accounts or tokens", async ({ page }) => {
+    const me = { id: connection.id, email: "local@gateos.local", display_name: "Local user", avatar_url: null, created_at: at(HOUR), standalone: true };
+    await fakeApi(page, { "GET /me": { json: me } });
+    await page.goto("/gateway");
+    const config = page.getByText('"mcpServers"');
+    await expect(config).toContainText("/mcp");
+    await expect(config).not.toContainText("Authorization");
+    await expect(page.getByText("No token is needed.")).toBeVisible();
+    await expect(page.getByText(/credential|connected apps/i)).toHaveCount(0);
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await expect(page.getByRole("menuitem", { name: "Settings" })).toBeVisible();
+    await expect(page.getByText("Sign out")).toHaveCount(0);
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: "Runs on this computer" })).toBeVisible();
+    await expect(page.getByText(/Sessions|Sign out|Email/)).toHaveCount(0);
+    await page.goto("/dashboard");
+    await expect(page.getByText("On this computer")).toBeVisible();
+    await expect(page.getByText("Active keys")).toHaveCount(0);
   });
 
   // spec: ui-redesign.AC-002

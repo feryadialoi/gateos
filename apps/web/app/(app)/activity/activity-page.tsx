@@ -6,10 +6,11 @@ import { useState } from "react";
 import { activityFailed, activityLabel, useActivitySubject } from "@/lib/activity";
 import type { AuditEvent } from "@/lib/api/types";
 import { errorMessage, formatDateTime, relativeTime } from "@/lib/format";
-import { useActivity } from "@/lib/queries";
+import { useActivity, useStandalone } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
 export function ActivityPage() {
+  const standalone = useStandalone();
   const activity = useActivity({ limit: 25 });
   const subjectOf = useActivitySubject();
   const items = activity.data?.pages.flatMap((page) => page.items) ?? [];
@@ -18,7 +19,7 @@ export function ActivityPage() {
     <>
       <PageHeader
         title="Activity"
-        description="Sign-ins, changes and tool calls, newest first. Secrets are never recorded."
+        description={`${standalone ? "Changes" : "Sign-ins, changes"} and tool calls, newest first. Secrets are never recorded.`}
       />
 
       {activity.isPending ? (

@@ -17,6 +17,7 @@ import {
   useConnections,
   useGatewayCredentials,
   useGatewaySettings,
+  useStandalone,
   useTools,
 } from "@/lib/queries";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,7 @@ type LineKind = "flow" | "attention" | "idle";
 export function GatewayMap({ history, activity }: { history: ActivityHistory | null; activity: ReturnType<typeof useActivity> }) {
   const map = useRef<HTMLDivElement>(null);
   const lines = useLines(map);
+  const standalone = useStandalone();
 
   return (
     <div
@@ -63,7 +65,7 @@ export function GatewayMap({ history, activity }: { history: ActivityHistory | n
         ))}
       </svg>
       <div className="order-3 lg:order-1">
-        <Clients />
+        {standalone ? <LocalClients activity={activity} /> : <Clients />}
       </div>
       <div className="order-1 lg:order-2">
         <Hub history={history} activity={activity} />
@@ -176,6 +178,35 @@ function Clients() {
           </Button>
         </>
       )}
+    </Column>
+  );
+}
+
+/** Without tokens the gateway cannot tell clients apart, so they are one node. */
+function LocalClients({ activity }: { activity: ReturnType<typeof useActivity> }) {
+  const used = activity.data?.pages[0].items.find((event) => event.action === "gateway.tool_executed")?.created_at;
+  return (
+    <Column title="Clients">
+      {activity.isPending ? (
+        <Skeleton className="h-15" />
+      ) : (
+        <Node
+          id="local"
+          side="client"
+          link={used ? "flow" : "idle"}
+          weight={0.3}
+          href="/gateway"
+          media={<MonitorSmartphone className="size-4 shrink-0 text-subtle" aria-hidden />}
+          title="On this computer"
+          detail={used ? `Used ${relativeTime(used)}` : "No recent calls"}
+        />
+      )}
+      <Button asChild>
+        <Link href="/gateway">
+          <Plus aria-hidden />
+          Connect a client
+        </Link>
+      </Button>
     </Column>
   );
 }

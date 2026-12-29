@@ -9,8 +9,8 @@ import type {
   GatewayCredentialCreated,
   GatewaySettings,
   NamespacedTool,
+  Me,
   TestResult,
-  User,
 } from "@/lib/api/types";
 
 /** True when the app is running against the in-memory contract mock. */
@@ -106,7 +106,7 @@ export const api = {
   logout: () => request<void>("POST", "/auth/logout"),
 
   /* --- users --- */
-  getMe: () => request<User>("GET", "/api/v1/me"),
+  getMe: () => request<Me>("GET", "/api/v1/me"),
   revokeAllSessions: () => request<void>("DELETE", "/api/v1/me/sessions"),
   getGatewaySettings: () =>
     request<GatewaySettings>("GET", "/api/v1/me/gateway-settings"),

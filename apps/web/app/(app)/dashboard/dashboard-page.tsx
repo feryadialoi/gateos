@@ -9,7 +9,7 @@ import { activityFailed } from "@/lib/activity";
 import { activityHistory } from "@/lib/activity-history";
 import type { AuditEvent } from "@/lib/api/types";
 import { formatDateTime, relativeTime } from "@/lib/format";
-import { useActivity, useConnections, useTools } from "@/lib/queries";
+import { useActivity, useConnections, useStandalone, useTools } from "@/lib/queries";
 
 const LATEST = 8;
 const isToolCall = (event: AuditEvent) => event.action === "gateway.tool_executed";
@@ -120,14 +120,17 @@ function LatestCalls({ activity, calls }: { activity: ReturnType<typeof useActiv
 }
 
 function SetupPanel() {
+  const standalone = useStandalone();
   return (
     <Panel title="Get started" description="Two steps until your client can use tools">
       <List>
-        <Item
-          media={<CircleCheck className="size-5 text-success" aria-hidden />}
-          title="Account created"
-          description="You are signed in with your Google account."
-        />
+        {standalone ? null : (
+          <Item
+            media={<CircleCheck className="size-5 text-success" aria-hidden />}
+            title="Account created"
+            description="You are signed in with your Google account."
+          />
+        )}
         <Item
           media={<Step>1</Step>}
           title="Add a connection"
@@ -140,11 +143,17 @@ function SetupPanel() {
         />
         <Item
           media={<Step>2</Step>}
-          title="Create a credential"
-          description="Give your MCP client a key for the gateway."
+          title={standalone ? "Connect a client" : "Create a credential"}
+          description={
+            standalone ? "Give your MCP client the URL of the gateway." : "Give your MCP client a key for the gateway."
+          }
           end={
             <Button asChild size="sm">
-              <Link href="/gateway?create=1">Create credential</Link>
+              {standalone ? (
+                <Link href="/gateway">Show the URL</Link>
+              ) : (
+                <Link href="/gateway?create=1">Create credential</Link>
+              )}
             </Button>
           }
         />

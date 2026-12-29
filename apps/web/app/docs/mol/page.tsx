@@ -7,7 +7,16 @@ export const metadata: Metadata = {
   title: "Manual of operation",
 };
 
-const clientConfig = `{
+/** The manual inside the standalone app, which has no accounts and no tokens (ADR-0012). */
+const standalone = process.env.GATEOS_WEB_EXPORT === "1";
+
+const clientConfig = standalone
+  ? `{
+  "mcpServers": {
+    "gateos": { "url": "http://127.0.0.1:8180/mcp" }
+  }
+}`
+  : `{
   "mcpServers": {
     "gateos": {
       "url": "https://your-gateos-host/mcp",
@@ -41,14 +50,16 @@ export default function ManualOfOperationPage() {
           <h1 className="text-3xl font-semibold tracking-tight">Manual of operation</h1>
           <p className="text-sm leading-relaxed text-muted">
             Connect your MCP servers to GateOS, then reach their tools from any MCP
-            client through one endpoint. Your connections and credentials belong to
-            your account only.
+            client through one endpoint.{" "}
+            {standalone
+              ? "Everything stays on this computer."
+              : "Your connections and credentials belong to your account only."}
           </p>
         </div>
 
         <Section title="1. Add a connection">
           <p>
-            Sign in with Google, then open{" "}
+            {standalone ? "Open" : "Sign in with Google, then open"}{" "}
             <Link href="/connections/new" className={inlineLink}>
               Add connection
             </Link>
@@ -66,19 +77,22 @@ export default function ManualOfOperationPage() {
 
         <Section title="2. Connect your MCP client">
           <p>
-            Create a credential on the{" "}
+            {standalone ? "Copy the configuration from the" : "Create a credential on the"}{" "}
             <Link href="/gateway" className={inlineLink}>
               Gateway
             </Link>{" "}
-            page. The token is shown once, so copy it right away. The same page shows your
-            exact endpoint URL.
+            {standalone
+              ? "page. The URL is all a client on this computer needs."
+              : "page. The token is shown once, so copy it right away. The same page shows your exact endpoint URL."}
           </p>
           <Code>{clientConfig}</Code>
-          <p>
-            Clients that support OAuth can sign in through your account instead: point
-            them at the endpoint without a token. They then appear under Connected apps on
-            the Gateway page.
-          </p>
+          {standalone ? null : (
+            <p>
+              Clients that support OAuth can sign in through your account instead: point
+              them at the endpoint without a token. They then appear under Connected apps on
+              the Gateway page.
+            </p>
+          )}
         </Section>
 
         <Section title="3. Call tools">
@@ -112,19 +126,22 @@ export default function ManualOfOperationPage() {
           </p>
         </Section>
 
-        <Section title="4. Review and revoke access">
+        <Section title={standalone ? "4. Review what ran" : "4. Review and revoke access"}>
           <p>
             The{" "}
             <Link href="/activity" className={inlineLink}>
               Activity
             </Link>{" "}
-            page records logins, connection changes, capability refreshes, and credential
-            lifecycle events.
+            {standalone
+              ? "page records tool calls, connection changes and capability refreshes."
+              : "page records logins, connection changes, capability refreshes, and credential lifecycle events."}
           </p>
-          <p>
-            Revoke a credential or connected app on the Gateway page to cut its access.
-            Active MCP sessions using a revoked credential end immediately.
-          </p>
+          {standalone ? null : (
+            <p>
+              Revoke a credential or connected app on the Gateway page to cut its access.
+              Active MCP sessions using a revoked credential end immediately.
+            </p>
+          )}
         </Section>
       </main>
     </div>

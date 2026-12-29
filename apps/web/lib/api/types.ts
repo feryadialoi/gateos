@@ -7,6 +7,7 @@ export type { components, operations, paths } from "@/lib/api/openapi";
 import type { components } from "@/lib/api/openapi";
 
 export type User = components["schemas"]["User"];
+export type Me = components["schemas"]["Me"];
 export type Connection = components["schemas"]["Connection"];
 export type ConnectionInput = components["schemas"]["ConnectionInput"];
 export type ConnectionAuthType = Connection["auth_type"];
