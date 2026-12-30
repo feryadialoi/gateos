@@ -129,7 +129,8 @@ Multi-step tasks: set Tool exposure to **Code mode**. `tools/list` then returns
 `gateos__run_code`, which runs a program such as
 `return (await tools.github.list_issues({ state: "open" })).length;` in an embedded
 QuickJS sandbox (ADR-0010). Each tool call inside it is checked and audited like a
-direct call.
+direct call. The call lists its tools (`"tools": ["github__list_issues"]`), and the
+program can reach no other, so you know what you approve.
 
 ## ✅ Quality gates
 
