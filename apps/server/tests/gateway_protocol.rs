@@ -629,6 +629,38 @@ async fn code_mode_runs_programs_through_the_callers_tools() {
         audit_before + 2
     );
 
+    // A program that names its tools reaches only those, however it writes
+    // the call; a refused one never runs.
+    let named = |tools: serde_json::Value| {
+        let code = "const at = 'stub-' + 'upstream';\n\
+                    return await tools[at]['su' + 'm']({ a: 1, b: 2 });";
+        serde_json::json!({ "tools": tools, "code": code })
+    };
+    let audit_before = audit_count(&state.pool, connection_id).await;
+    let mut runs = Vec::new();
+    for tools in [
+        serde_json::json!(["stub-upstream__other"]),
+        serde_json::json!([]),
+        serde_json::json!("stub-upstream__sum"),
+        serde_json::json!(["stub-upstream__sum"]),
+    ] {
+        let body = call(41, "gateos__run_code", named(tools));
+        let (_, response, _) = post_mcp(&state, &headers, &body).await;
+        let text = response["result"]["content"][0]["text"].to_string();
+        runs.push((response["result"]["isError"] == true, text));
+    }
+    let failed: Vec<bool> = runs.iter().map(|(failed, _)| *failed).collect();
+    assert_eq!(failed, [true, true, true, false], "{runs:?}");
+    assert!(
+        runs[0].1.contains("stub-upstream__sum is not in"),
+        "{runs:?}"
+    );
+    assert!(runs[2].1.contains("must be a list"), "{runs:?}");
+    assert_eq!(
+        audit_count(&state.pool, connection_id).await,
+        audit_before + 1
+    );
+
     // 4. Bob's tools are out of reach.
     let (_, response, _) = post_mcp(
         &state,

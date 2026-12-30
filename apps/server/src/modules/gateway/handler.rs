@@ -804,9 +804,8 @@ async fn handle_run_code(
     id: Option<IdValue>,
     params: Option<Value>,
 ) -> DispatchResult {
-    let code = params
-        .as_ref()
-        .and_then(|p| p.get("arguments"))
+    let arguments = params.as_ref().and_then(|p| p.get("arguments"));
+    let code = arguments
         .and_then(|a| a.get("code"))
         .and_then(Value::as_str)
         .unwrap_or_default()
@@ -814,6 +813,10 @@ async fn handle_run_code(
     if code.trim().is_empty() {
         return text_result(id, "code is required".into(), true);
     }
+    let named = match codemode::named_tools(arguments) {
+        Ok(named) => named,
+        Err(why) => return text_result(id, why, true),
+    };
 
     let deadline = tokio::time::Instant::now() + codemode::MAX_RUN_TIME;
     let (calls, mut requests) = tokio::sync::mpsc::channel::<codemode::ToolRequest>(1);
@@ -827,7 +830,9 @@ async fn handle_run_code(
                 ..Default::default()
             }),
             Some(request) = requests.recv() => {
-                let answer = if !caller.within_rate_limit(state) {
+                let answer = if let Some(why) = codemode::not_named(named.as_deref(), &request.name) {
+                    Err(why)
+                } else if !caller.within_rate_limit(state) {
                     Err("rate limited: too many tool calls this minute".to_string())
                 } else {
                     let arguments = request.arguments.as_object().cloned();

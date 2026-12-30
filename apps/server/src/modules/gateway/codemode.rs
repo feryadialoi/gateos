@@ -306,6 +306,34 @@ pub fn script_value(result: &Value) -> Result<Value, String> {
     })
 }
 
+/// The tools a call says its program uses, by gateway name. `None` when it
+/// does not say: the program may then call every tool of the caller.
+pub fn named_tools(arguments: Option<&Value>) -> Result<Option<Vec<String>>, String> {
+    let named = arguments.and_then(|a| a.get("tools"));
+    let Some(named) = named.filter(|named| !named.is_null()) else {
+        return Ok(None);
+    };
+    let names = named.as_array().and_then(|names| {
+        let names = names.iter().map(|name| name.as_str().map(str::to_owned));
+        names.collect::<Option<Vec<_>>>()
+    });
+    names
+        .map(Some)
+        .ok_or_else(|| "tools must be a list of tool names, e.g. [\"github__list_issues\"]".into())
+}
+
+/// Why a program that named its tools may not call `name`. Whoever approved
+/// the call saw only the named ones.
+pub fn not_named(named: Option<&[String]>, name: &str) -> Option<String> {
+    let named = named?;
+    if named.iter().any(|allowed| allowed == name) {
+        return None;
+    }
+    Some(format!(
+        "{name} is not in the `tools` of this call; run it again with \"{name}\" in `tools`"
+    ))
+}
+
 /// tools/list entries for code mode.
 pub fn meta_tool_entries(servers: &[String]) -> Vec<Value> {
     let catalog_hint = if servers.is_empty() {
@@ -346,7 +374,8 @@ pub fn meta_tool_entries(servers: &[String]) -> Vec<Value> {
                 "Run a JavaScript program that calls tools, and get back only what it returns \
                  and logs. The code is the body of an async function: `await` tool calls and \
                  `return` the result. Call tools as `await tools.<server>.<tool>(args)`, \
-                 declarations from {}. A tool's JSON text comes back parsed; a tool error is \
+                 declarations from {}. List every tool the program calls in `tools` as \
+                 `<server>__<tool>`; any other call is refused. A tool's JSON text comes back parsed; a tool error is \
                  thrown. console.log is captured. No network, files or timers. Limits: {} s, \
                  {MAX_TOOL_CALLS} tool calls, {} KiB of output. {catalog_hint}",
                 super::toolsearch::SEARCH_TOOL,
@@ -356,12 +385,17 @@ pub fn meta_tool_entries(servers: &[String]) -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
+                    "tools": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Every tool the program calls, as <server>__<tool>, e.g. [\"github__list_issues\"]. The person approves these."
+                    },
                     "code": {
                         "type": "string",
                         "description": "Body of an async function, e.g. const r = await tools.github.list_issues({ state: \"open\" }); return r.length;"
                     }
                 },
-                "required": ["code"]
+                "required": ["tools", "code"]
             }
         }),
     ]
@@ -674,6 +708,26 @@ mod tests {
             ),
             Err("bad".to_string())
         );
+    }
+
+    #[test]
+    fn a_program_that_names_its_tools_may_call_only_those() {
+        let named = |arguments: Value| named_tools(Some(&arguments));
+        assert_eq!(named(json!({ "code": "1" })), Ok(None));
+        assert_eq!(named(json!({ "tools": null })), Ok(None));
+        assert!(named(json!({ "tools": "github__list" })).is_err());
+        assert!(named(json!({ "tools": ["github__list", 1] })).is_err());
+
+        let one = named(json!({ "tools": ["github__list"] })).unwrap();
+        assert_eq!(not_named(one.as_deref(), "github__list"), None);
+        // Only the exact name counts.
+        for other in ["github__list_all", "github__lis", "GitHub__list", "x__list"] {
+            let why = not_named(one.as_deref(), other).unwrap();
+            assert!(why.contains(other), "{why}");
+        }
+        // None named is none allowed; not saying it allows all, as before.
+        assert!(not_named(Some(&[]), "github__list").is_some());
+        assert_eq!(not_named(None, "github__list"), None);
     }
 
     #[test]

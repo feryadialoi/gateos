@@ -49,7 +49,15 @@ returns or logs goes back to the model.
     description as a doc comment), built from its `inputSchema`. It is shorter
     than the JSON Schema and is exactly what the script calls. A slug that is
     not an identifier is written `tools["stub-upstream"]`.
-  - `gateos__run_code {code}`: runs the script and returns its result.
+  - `gateos__run_code {tools, code}`: runs the script and returns its result.
+    `tools` lists every tool the script calls by its gateway name
+    (`github__list_issues`), and a call to any other is refused before it
+    runs (added 2026-12-30). A script can build a tool name at run time, so
+    a client cannot see from the code what it will call. With the list the
+    client can ask its user about exactly these tools, and "always allow"
+    covers them and nothing else. A call without `tools` may use every tool
+    of the caller, as before, so clients with an older list keep working;
+    a client should then ask each time.
 - Scripts are plain JavaScript (async function body, `await` allowed). Each
   tool of the caller is `tools.<connection_slug>.<tool>(args)`, a proxy that
   joins the two parts into the gateway name `{slug}__{tool}`. `console.log`
@@ -93,5 +101,6 @@ returns or logs goes back to the model.
   `console`.
 - `tests/gateway_protocol.rs`: code mode `tools/list` returns the two meta
   tools; a script calling two tools returns their combined result; a script
-  naming another user's tool is rejected; audit has one event per inner call;
+  naming another user's tool is rejected; a script calling a tool outside its
+  `tools` is refused without an audit event; audit has one event per inner call;
   switching back to `full` restores the full list.
